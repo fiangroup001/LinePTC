@@ -27,9 +27,10 @@ async function getAbsentCsvText() {
   const remoteUrl = process.env.GOOGLE_SHEET_ABSENT_URL;
   if (remoteUrl) {
     const csvText = await fetchGoogleSheetCsv(remoteUrl, {
-      timeoutMs: 5000,
+      timeoutMs: 12000,
       minLength: 50,
-      serviceLabel: 'AbsentService'
+      serviceLabel: 'AbsentService',
+      retries: 1
     });
     if (csvText) {
       return csvText;

@@ -129,9 +129,10 @@ async function loadTeacherMap() {
 
   if (teacherUrl) {
     csvText = await fetchGoogleSheetCsv(teacherUrl, {
-      timeoutMs: 5000,
+      timeoutMs: 12000,
       minLength: 30,
-      serviceLabel: 'ScanService'
+      serviceLabel: 'ScanService',
+      retries: 1
     });
   }
 
@@ -169,9 +170,10 @@ async function getScanCsvText() {
   const scanUrl = process.env.GOOGLE_SHEET_SCAN_URL;
   if (scanUrl) {
     const csvText = await fetchGoogleSheetCsv(scanUrl, {
-      timeoutMs: 6000,
+      timeoutMs: 12000,
       minLength: 50,
-      serviceLabel: 'ScanService'
+      serviceLabel: 'ScanService',
+      retries: 1
     });
     if (csvText) {
       return csvText;

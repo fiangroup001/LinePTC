@@ -104,9 +104,10 @@ async function getCsvText(localRelativePath, envUrlKey) {
   const remoteUrl = process.env[envUrlKey];
   if (remoteUrl) {
     const csvText = await fetchGoogleSheetCsv(remoteUrl, {
-      timeoutMs: 5000,
+      timeoutMs: 12000,
       minLength: 50,
-      serviceLabel: 'AttendanceService'
+      serviceLabel: 'AttendanceService',
+      retries: 1
     });
     if (csvText) {
       return csvText;
@@ -147,7 +148,19 @@ export async function loadAllStudents(forceRefresh = false) {
     const listD1 = parseGradeCsvContent(csvD1, 'ปวส.1');
     const listD2 = parseGradeCsvContent(csvD2, 'ปวส.2');
 
-    const nextStudents = [...listM1, ...listM2, ...listM3, ...listD1, ...listD2];
+    const keepGrade = (fresh, gradeLabel) => {
+      if (fresh.length > 0) return fresh;
+      const prev = (cache.students || []).filter(s => s.gradeLevel === gradeLabel);
+      return prev.length > 0 ? prev : fresh;
+    };
+
+    const nextStudents = [
+      ...keepGrade(listM1, 'ปวช.1'),
+      ...keepGrade(listM2, 'ปวช.2'),
+      ...keepGrade(listM3, 'ปวช.3'),
+      ...keepGrade(listD1, 'ปวส.1'),
+      ...keepGrade(listD2, 'ปวส.2')
+    ];
     if (nextStudents.length === 0 && cache.students.length > 0) {
       console.warn('[AttendanceService] Parsed 0 students; preserving existing cache');
       return cache.students;

@@ -151,6 +151,19 @@
           <span class="text-[10px] bg-blue-500/30 text-blue-200 px-1.5 py-0.5 rounded font-mono font-bold">PRO</span>
         </button>
 
+        <!-- 2. (ครูที่ปรึกษา) เช็กแถววันนี้: รวมมาเข้าแถวสด + ขาดแถว -->
+        <button id="sidebarNavToday" data-view="today" 
+          class="sidebar-nav-item hidden w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs transition duration-150 cursor-pointer text-slate-400 hover:text-white hover:bg-slate-800/60">
+          <div class="flex items-center space-x-3">
+            <i data-lucide="clipboard-check" class="w-4 h-4 text-emerald-400 stroke-[2]"></i>
+            <span>เช็กแถววันนี้ (มา/ขาด)</span>
+          </div>
+          <span class="flex h-2 w-2 relative">
+            <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+            <span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+          </span>
+        </button>
+
         <!-- 2. สแกนสดหน้าเสาธงวันนี้ (Live Feed) -->
         <button id="sidebarNavLive" data-view="live" 
           class="sidebar-nav-item w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs transition duration-150 cursor-pointer text-slate-400 hover:text-white hover:bg-slate-800/60">
@@ -893,6 +906,68 @@
         </section>
 
         <!-- ======================================================== -->
+        <!-- VIEW: TEACHER TODAY (รวมคนมาเข้าแถวสด + ขาดแถววันนี้) -->
+        <!-- ======================================================== -->
+        <section id="viewTeacherToday" class="view-panel view-anim space-y-5 hidden">
+          <div class="bg-gradient-to-r from-emerald-950 via-teal-900 to-slate-900 rounded-3xl p-5 sm:p-6 text-white shadow-lg border border-emerald-800/40 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div class="space-y-1">
+              <div class="inline-flex items-center space-x-2 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 text-[11px] font-semibold">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                <span>อัปเดตสดอัตโนมัติ</span>
+              </div>
+              <h2 class="text-xl sm:text-2xl font-black tracking-tight">เช็กแถววันนี้ <span id="todayRoomBadge" class="text-emerald-300"></span></h2>
+              <p class="text-xs text-slate-300" id="todayDateText">ประจำวันนี้ • แยกสถานะมาเข้าแถวและขาดแถวชัดเจน</p>
+            </div>
+            <button type="button" id="btnTodayRefresh" class="self-start sm:self-center px-3.5 py-2 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-semibold border border-white/15 flex items-center space-x-1.5 transition cursor-pointer">
+              <i data-lucide="refresh-cw" class="w-3.5 h-3.5" id="todayRefreshIcon"></i>
+              <span>อัปเดตล่าสุด</span>
+            </button>
+          </div>
+
+          <div class="grid grid-cols-3 gap-3 sm:gap-4">
+            <div class="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200 border-t-4 border-t-blue-500 shadow-xs text-center">
+              <div class="text-[11px] font-semibold text-slate-500">ทั้งหมด</div>
+              <div class="text-xl sm:text-2xl font-black text-slate-900 mt-0.5" id="todayTotalCount">0</div>
+              <div class="text-[10px] text-slate-400">คน</div>
+            </div>
+            <div class="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200 border-t-4 border-t-emerald-500 shadow-xs text-center">
+              <div class="text-[11px] font-semibold text-emerald-700">มาเข้าแถวแล้ว</div>
+              <div class="text-xl sm:text-2xl font-black text-emerald-600 mt-0.5" id="todayPresentCount">0</div>
+              <div class="text-[10px] text-emerald-600/80" id="todayPresentPct">0%</div>
+            </div>
+            <div class="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200 border-t-4 border-t-rose-500 shadow-xs text-center">
+              <div class="text-[11px] font-semibold text-rose-700">ขาดแถววันนี้</div>
+              <div class="text-xl sm:text-2xl font-black text-rose-600 mt-0.5" id="todayAbsentCount">0</div>
+              <div class="text-[10px] text-rose-600/80" id="todayAbsentPct">0%</div>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-3xl border border-slate-200 shadow-xs p-4 sm:p-5 space-y-4">
+            <div class="flex flex-col sm:flex-row gap-3 sm:items-center justify-between">
+              <div class="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200/80 w-full sm:w-auto">
+                <button type="button" id="todayTabPresent" class="flex-1 sm:flex-none px-4 py-2 rounded-lg text-xs font-bold bg-emerald-600 text-white shadow-xs transition cursor-pointer">
+                  ✅ มาเข้าแถวแล้ว (<span id="todayTabPresentNum">0</span>)
+                </button>
+                <button type="button" id="todayTabAbsent" class="flex-1 sm:flex-none px-4 py-2 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition cursor-pointer">
+                  ❌ ขาดแถววันนี้ (<span id="todayTabAbsentNum">0</span>)
+                </button>
+              </div>
+              <div class="relative flex-1 sm:max-w-xs">
+                <i data-lucide="search" class="w-4 h-4 absolute left-3 top-2.5 text-slate-400"></i>
+                <input type="text" id="todaySearchInput" placeholder="ค้นหาชื่อหรือรหัสนักเรียน..." class="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500">
+              </div>
+            </div>
+
+            <div id="todayPresentContainer" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div class="col-span-full text-center py-10 text-xs text-slate-400">กำลังโหลดรายชื่อผู้มาเข้าแถว...</div>
+            </div>
+            <div id="todayAbsentContainer" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 hidden">
+              <div class="col-span-full text-center py-10 text-xs text-slate-400">กำลังโหลดรายชื่อผู้ขาดแถว...</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ======================================================== -->
         <!-- VIEW 6: ADMIN USER MANAGEMENT (จัดการสิทธิ์อีเมลอาจารย์) -->
         <!-- ======================================================== -->
         <section id="viewAdminUsers" class="view-panel view-anim space-y-6 hidden">
@@ -960,7 +1035,7 @@
 
   <!-- Mobile Floating Bottom App Bar / Navigation Dock (SVG Icons) -->
   <nav class="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-xl border-t border-slate-200/90 shadow-[0_-6px_25px_rgba(0,0,0,0.08)] pb-[max(env(safe-area-inset-bottom,0px),8px)] pt-1">
-    <div class="grid grid-cols-5 h-16 items-center px-1">
+    <div id="mobileBottomNavGrid" class="grid grid-cols-5 h-16 items-center px-1">
       
       <!-- 1. แดชบอร์ด -->
       <button id="mobileNavDashboard" data-view="dashboard" class="dock-active mobile-nav-btn flex flex-col items-center justify-center h-full py-1 text-slate-400 transition active:scale-95 cursor-pointer">
@@ -968,6 +1043,18 @@
           <i data-lucide="layout-dashboard" class="w-5 h-5 stroke-[2]"></i>
         </div>
         <span class="text-[10px] font-semibold tracking-tight mt-0.5">แดชบอร์ด</span>
+      </button>
+
+      <!-- (ครูที่ปรึกษา) เช็กแถววันนี้ รวมมา/ขาด -->
+      <button id="mobileNavToday" data-view="today" class="hidden mobile-nav-btn flex flex-col items-center justify-center h-full py-1 text-slate-400 hover:text-slate-700 transition active:scale-95 cursor-pointer">
+        <div class="dock-icon-box p-1.5 rounded-xl transition-all duration-200 relative">
+          <i data-lucide="clipboard-check" class="w-5 h-5 stroke-[2]"></i>
+          <span class="absolute top-1 right-1 flex h-2 w-2">
+            <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+            <span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+          </span>
+        </div>
+        <span class="text-[10px] font-medium tracking-tight mt-0.5">เช็กแถว</span>
       </button>
 
       <!-- 2. สแกนสด -->
@@ -1085,8 +1172,14 @@
           </div>
         </div>
 
-        <!-- หมวดที่ 3: กำหนดเวลาและเงื่อนไขการส่งรายงาน -->
-        <div class="bg-slate-50/70 p-4 rounded-2xl border border-slate-200/80 space-y-3">
+        <!-- หมายเหตุสำหรับครูที่ปรึกษา (ซ่อนส่วนตั้งเวลา/รูปแบบ) -->
+        <div id="botTeacherScheduleNote" class="hidden p-3 rounded-2xl bg-indigo-50/80 border border-indigo-100 flex items-start space-x-2 text-xs text-indigo-800">
+          <i data-lucide="clock" class="w-4 h-4 text-indigo-600 shrink-0 mt-0.5"></i>
+          <span><strong>หมายเหตุ:</strong> การกำหนดเวลาส่งและรูปแบบรายงานแจ้งเตือนจะถูกตั้งค่าโดยผู้ดูแลระบบ (Admin)</span>
+        </div>
+
+        <!-- หมวดที่ 3: กำหนดเวลาและเงื่อนไขการส่งรายงาน (Admin Only) -->
+        <div id="botAdminSettingsSection" class="bg-slate-50/70 p-4 rounded-2xl border border-slate-200/80 space-y-3">
           <div class="flex items-center space-x-2 text-xs font-bold text-slate-800">
             <i data-lucide="sliders" class="w-4 h-4 text-blue-600 stroke-[2]"></i>
             <span>3. กำหนดเวลาและเงื่อนไขการส่งรายงาน</span>

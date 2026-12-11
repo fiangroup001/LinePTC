@@ -885,8 +885,9 @@ router.post('/bots', requireOnboarded, async (req, res) => {
     if (!bot.name || !bot.targetGroupId) {
       return res.status(400).json({ success: false, message: 'กรุณากรอกชื่อบอตและ Group ID ให้ครบถ้วน' });
     }
+    let existingBot = null;
     if (bot.id) {
-      await assertBotAccess(bot.id, req.profile);
+      existingBot = await assertBotAccess(bot.id, req.profile);
     }
     if (req.profile.role !== 'admin') {
       const requestedRoom = (bot.classroom || '').trim();
@@ -898,6 +899,18 @@ router.post('/bots', requireOnboarded, async (req, res) => {
         });
       }
       bot.classroom = targetRoom;
+      // เวลาและรูปแบบการแจ้งเตือนกำหนดโดยแอดมินเท่านั้น
+      if (existingBot) {
+        bot.time = existingBot.time || '08:30';
+        bot.alertType = existingBot.alertType || 'present_absent';
+        bot.calcMode = existingBot.calcMode || 'realtime';
+        bot.enabled = existingBot.enabled;
+      } else {
+        bot.time = '08:30';
+        bot.alertType = 'present_absent';
+        bot.calcMode = 'realtime';
+        bot.enabled = true;
+      }
     }
     const saved = await upsertBot(bot);
     return res.json({ success: true, data: sanitizeBotForClient(saved) });

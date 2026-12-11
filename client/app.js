@@ -128,6 +128,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   applyRoleUI(currentUserProfile);
   setupEventListeners();
+  setupTodayView();
   setupAdminUsersView();
 
   // เติมตัวเลือกห้องเรียนตามสิทธิ์
@@ -135,13 +136,27 @@ document.addEventListener('DOMContentLoaded', async () => {
   populateAbsentClassFilter();
   updateClassFilterOptions();
 
-  loadAllClassrooms();
-  loadOverview();
-  loadStudents();
-  loadAbsentList();
-  loadLiveScans(true);
+  await Promise.allSettled([
+    loadAllClassrooms(),
+    loadOverview(),
+    loadStudents(),
+    loadAbsentList(),
+    loadLiveScans(true),
+    loadBots(),
+    currentUserProfile.role === 'teacher' ? loadTodayView(false) : Promise.resolve()
+  ]);
   setupLiveScanControls();
-  await loadBots();
+
+  // อัปเดตข้อมูลเบื้องหลังอัตโนมัติทุก 20 วินาที (เมื่อแท็บเปิดอยู่) ไม่ต้องคอยกดรีเฟรชเอง
+  setInterval(() => {
+    if (document.hidden) return;
+    if (currentUserProfile?.role === 'teacher') {
+      loadTodayView(false);
+    } else {
+      loadOverview();
+      loadAbsentList();
+    }
+  }, 20000);
 });
 
 /**
@@ -209,6 +224,11 @@ const VIEW_CONFIG = {
     title: 'คนมาเข้าแถว (สด)',
     subtitle: 'รายการบันทึกการสแกนหน้าเสาธงแบบ Real-time'
   },
+  today: {
+    sectionId: 'viewTeacherToday',
+    title: 'เช็กแถววันนี้ (มา/ขาด)',
+    subtitle: 'สรุปคนมาเข้าแถวสดและคนขาดแถวประจำวันของห้องที่ปรึกษา'
+  },
   absent: {
     sectionId: 'viewAbsent',
     title: 'รายงานคนขาดแถววันนี้',
@@ -238,6 +258,10 @@ function switchView(viewName) {
   if (!VIEW_CONFIG[viewName]) viewName = 'dashboard';
   if (viewName === 'admin-users') {
     loadAdminUsers();
+  } else if (viewName === 'today') {
+    loadTodayView(false);
+  } else if (viewName === 'bots') {
+    loadBots();
   }
 
   // 1. Update Sections Visibility
@@ -710,6 +734,21 @@ async function loadOverview() {
 function updateClassFilterOptions() {
   const classSelect = document.getElementById('classFilter');
   if (!classSelect) return;
+
+  if (currentUserProfile?.role === 'teacher') {
+    const rooms = currentUserProfile.assignedClassrooms || [];
+    classSelect.innerHTML = rooms.length > 1 ? '<option value="">ทุกห้องที่ดูแล</option>' : '';
+    rooms.forEach(room => {
+      const opt = document.createElement('option');
+      opt.value = room;
+      opt.innerText = `ห้อง ${room}`;
+      classSelect.appendChild(opt);
+    });
+    if (rooms.length === 1) {
+      classSelect.value = rooms[0];
+    }
+    return;
+  }
 
   const grade = document.getElementById('gradeFilter').value;
   const currentVal = classSelect.value;
@@ -1490,7 +1529,7 @@ function setupBotModal() {
           text: `ตั้งค่าบอตห้อง ${payload.classroom} เรียบร้อยแล้ว`,
           confirmButtonColor: '#4F46E5',
           confirmButtonText: 'ตกลง',
-          timer: 2000
+          timer: 1800
         });
       } catch (err) {
         Swal.fire({
@@ -1618,10 +1657,18 @@ function updateModalCalcModeDesc(mode) {
  * สลับสถานะ เปิด/ปิด บอต
  */
 async function toggleBotStatus(id) {
+  Swal.fire({
+    position: 'center',
+    title: 'กำลังอัปเดตสถานะบอต...',
+    allowOutsideClick: false,
+    didOpen: () => Swal.showLoading()
+  });
+
   try {
     const res = await window.authFetch(`/api/bots/${encodeURIComponent(id)}/toggle`, { method: 'POST' });
     const data = await res.json();
     if (data.success) {
+      await loadBots();
       await Swal.fire({
         position: 'center',
         icon: 'success',
@@ -1629,9 +1676,10 @@ async function toggleBotStatus(id) {
         text: `บอตห้อง ${data.data.classroom} ${data.data.enabled ? 'จะส่งข้อความแจ้งเตือนตามเวลาที่กำหนด' : 'หยุดการส่งแจ้งเตือนชั่วคราว'}`,
         confirmButtonColor: '#4F46E5',
         confirmButtonText: 'ตกลง',
-        timer: 2000
+        timer: 1800
       });
-      loadBots();
+    } else {
+      Swal.fire({ position: 'center', icon: 'error', title: 'อัปเดตไม่สำเร็จ', text: data.message, confirmButtonColor: '#4F46E5' });
     }
   } catch (err) {
     Swal.fire({ position: 'center', icon: 'error', title: 'เกิดข้อผิดพลาด', text: err.message, confirmButtonColor: '#4F46E5' });
@@ -2001,6 +2049,7 @@ async function deleteBotItem(id) {
     const data = await res.json();
     if (data.success) {
       selectedBotIds.delete(id);
+      await loadBots();
       await Swal.fire({
         position: 'center',
         icon: 'success',
@@ -2008,9 +2057,8 @@ async function deleteBotItem(id) {
         text: 'ข้อมูลบอตถูกนำออกจากระบบแล้ว',
         confirmButtonColor: '#4F46E5',
         confirmButtonText: 'ตกลง',
-        timer: 2000
+        timer: 1800
       });
-      loadBots();
     } else {
       Swal.fire({
         position: 'center',
@@ -2458,22 +2506,209 @@ function applyRoleUI(profile) {
   if (adminNav) adminNav.classList.toggle('hidden', !isAdmin);
   if (mobileAdminBtn) mobileAdminBtn.classList.toggle('hidden', !isAdmin);
 
+  const sidebarNavToday = document.getElementById('sidebarNavToday');
+  const sidebarNavLive = document.getElementById('sidebarNavLive');
+  const sidebarNavAbsent = document.getElementById('sidebarNavAbsent');
+  const mobileNavToday = document.getElementById('mobileNavToday');
+  const mobileNavLive = document.getElementById('mobileNavLive');
+  const mobileNavAbsent = document.getElementById('mobileNavAbsent');
+  const mobileBottomNavGrid = document.getElementById('mobileBottomNavGrid');
+
   const btnRefresh = document.getElementById('btnRefresh');
   const btnCheckNow = document.getElementById('btnCheckAlertsNow');
   const sidebarProposal = document.getElementById('sidebarNavProposal');
   const sidebarDocsLabel = document.getElementById('sidebarDocsLabel');
   const mobileProposal = document.getElementById('mobileProposalLink');
+  const gradeFilter = document.getElementById('gradeFilter');
+  const botAdminSection = document.getElementById('botAdminSettingsSection');
+  const botTeacherNote = document.getElementById('botTeacherScheduleNote');
+  const todayRoomBadge = document.getElementById('todayRoomBadge');
 
   if (!isAdmin) {
+    // รวมเมนูมาเข้าแถวสด + ขาดแถว เป็นเมนูเดียวสำหรับครู
+    if (sidebarNavToday) sidebarNavToday.classList.remove('hidden');
+    if (sidebarNavLive) sidebarNavLive.classList.add('hidden');
+    if (sidebarNavAbsent) sidebarNavAbsent.classList.add('hidden');
+    if (mobileNavToday) mobileNavToday.classList.remove('hidden');
+    if (mobileNavLive) mobileNavLive.classList.add('hidden');
+    if (mobileNavAbsent) mobileNavAbsent.classList.add('hidden');
+    if (mobileBottomNavGrid) {
+      mobileBottomNavGrid.classList.remove('grid-cols-5');
+      mobileBottomNavGrid.classList.add('grid-cols-4');
+    }
+
     if (btnRefresh) btnRefresh.classList.add('hidden');
     if (btnCheckNow) btnCheckNow.classList.add('hidden');
     if (sidebarProposal) sidebarProposal.classList.add('hidden');
     if (sidebarDocsLabel) sidebarDocsLabel.classList.add('hidden');
     if (mobileProposal) mobileProposal.classList.add('hidden');
 
+    // ซ่อนตัวกรองระดับชั้นและทางลัดทุกชั้นสำหรับครู
+    if (gradeFilter) gradeFilter.classList.add('hidden');
+    document.querySelectorAll('.quick-chip[data-filter-type="grade"]').forEach(el => {
+      el.classList.add('hidden');
+    });
+
+    // หน้าบอทสำหรับครู: แสดงเฉพาะชื่อบอต, ห้องเรียน, Token, Group ID
+    if (botAdminSection) botAdminSection.classList.add('hidden');
+    if (botTeacherNote) botTeacherNote.classList.remove('hidden');
+
+    if (todayRoomBadge) {
+      todayRoomBadge.textContent = rooms.length > 0 ? `(${rooms.join(', ')})` : '';
+    }
+
     const topSubtitle = document.getElementById('topBarSubtitle');
     if (topSubtitle) {
       topSubtitle.textContent = `แดชบอร์ดเฉพาะห้องที่ปรึกษา (${rooms.join(', ')})`;
+    }
+  } else {
+    if (sidebarNavToday) sidebarNavToday.classList.add('hidden');
+    if (sidebarNavLive) sidebarNavLive.classList.remove('hidden');
+    if (sidebarNavAbsent) sidebarNavAbsent.classList.remove('hidden');
+    if (mobileNavToday) mobileNavToday.classList.add('hidden');
+    if (mobileNavLive) mobileNavLive.classList.remove('hidden');
+    if (mobileNavAbsent) mobileNavAbsent.classList.remove('hidden');
+    if (botAdminSection) botAdminSection.classList.remove('hidden');
+    if (botTeacherNote) botTeacherNote.classList.add('hidden');
+  }
+}
+
+let todayPresentCache = [];
+let todayAbsentCache = [];
+let todayActiveTab = 'present';
+
+function setupTodayView() {
+  const tabPresent = document.getElementById('todayTabPresent');
+  const tabAbsent = document.getElementById('todayTabAbsent');
+  const searchInput = document.getElementById('todaySearchInput');
+  const btnRefresh = document.getElementById('btnTodayRefresh');
+
+  const setTab = (tab) => {
+    todayActiveTab = tab;
+    const presentBox = document.getElementById('todayPresentContainer');
+    const absentBox = document.getElementById('todayAbsentContainer');
+    if (presentBox) presentBox.classList.toggle('hidden', tab !== 'present');
+    if (absentBox) absentBox.classList.toggle('hidden', tab !== 'absent');
+    if (tabPresent) {
+      tabPresent.className = tab === 'present'
+        ? 'flex-1 sm:flex-none px-4 py-2 rounded-lg text-xs font-bold bg-emerald-600 text-white shadow-xs transition cursor-pointer'
+        : 'flex-1 sm:flex-none px-4 py-2 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition cursor-pointer';
+    }
+    if (tabAbsent) {
+      tabAbsent.className = tab === 'absent'
+        ? 'flex-1 sm:flex-none px-4 py-2 rounded-lg text-xs font-bold bg-rose-600 text-white shadow-xs transition cursor-pointer'
+        : 'flex-1 sm:flex-none px-4 py-2 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition cursor-pointer';
+    }
+  };
+
+  if (tabPresent) tabPresent.addEventListener('click', () => setTab('present'));
+  if (tabAbsent) tabAbsent.addEventListener('click', () => setTab('absent'));
+  if (searchInput) {
+    searchInput.addEventListener('input', () => renderTodayLists(searchInput.value));
+  }
+  if (btnRefresh) {
+    btnRefresh.addEventListener('click', async () => {
+      const icon = document.getElementById('todayRefreshIcon');
+      if (icon) icon.classList.add('animate-spin');
+      try {
+        await loadTodayView(true);
+      } finally {
+        if (icon) icon.classList.remove('animate-spin');
+      }
+    });
+  }
+}
+
+async function loadTodayView() {
+  if (!currentUserProfile || currentUserProfile.role !== 'teacher') return;
+  try {
+    const [liveRes, absentRes] = await Promise.all([
+      window.authFetch('/api/scans/live?limit=200'),
+      window.authFetch('/api/absent')
+    ]);
+    const [liveJson, absentJson] = await Promise.all([liveRes.json(), absentRes.json()]);
+
+    todayPresentCache = liveJson.success ? (liveJson.data || []) : [];
+    todayAbsentCache = absentJson.success ? (absentJson.data || []) : [];
+
+    const presentCount = todayPresentCache.length;
+    const absentCount = todayAbsentCache.length;
+    const total = presentCount + absentCount;
+    const presentPct = total > 0 ? Math.round((presentCount / total) * 100) : 0;
+    const absentPct = total > 0 ? Math.round((absentCount / total) * 100) : 0;
+
+    const elTotal = document.getElementById('todayTotalCount');
+    const elPresent = document.getElementById('todayPresentCount');
+    const elAbsent = document.getElementById('todayAbsentCount');
+    const elPresentPct = document.getElementById('todayPresentPct');
+    const elAbsentPct = document.getElementById('todayAbsentPct');
+    const elTabP = document.getElementById('todayTabPresentNum');
+    const elTabA = document.getElementById('todayTabAbsentNum');
+    const elDate = document.getElementById('todayDateText');
+
+    if (elTotal) elTotal.textContent = total.toLocaleString();
+    if (elPresent) elPresent.textContent = presentCount.toLocaleString();
+    if (elAbsent) elAbsent.textContent = absentCount.toLocaleString();
+    if (elPresentPct) elPresentPct.textContent = `${presentPct}%`;
+    if (elAbsentPct) elAbsentPct.textContent = `${absentPct}%`;
+    if (elTabP) elTabP.textContent = presentCount;
+    if (elTabA) elTabA.textContent = absentCount;
+    if (elDate) {
+      const dateLabel = liveJson.date || absentJson.date || 'วันนี้';
+      elDate.textContent = `ประจำวันที่ ${dateLabel} • อัปเดตอัตโนมัติ`;
+    }
+
+    const searchInput = document.getElementById('todaySearchInput');
+    renderTodayLists(searchInput ? searchInput.value : '');
+  } catch (err) {
+    console.error('Error loading today view:', err);
+  }
+}
+
+function renderTodayLists(query = '') {
+  const q = String(query || '').trim().toLowerCase();
+  const presentBox = document.getElementById('todayPresentContainer');
+  const absentBox = document.getElementById('todayAbsentContainer');
+
+  if (presentBox) {
+    const filtered = todayPresentCache.filter(s =>
+      !q ||
+      (s.studentName || '').toLowerCase().includes(q) ||
+      (s.studentId || '').toLowerCase().includes(q)
+    );
+    if (filtered.length === 0) {
+      presentBox.innerHTML = '<div class="col-span-full text-center py-8 text-xs text-slate-400 bg-slate-50 rounded-2xl border border-dashed border-slate-200">ยังไม่มีรายการมาเข้าแถว</div>';
+    } else {
+      presentBox.innerHTML = filtered.map((s, idx) => `
+        <div class="p-3.5 rounded-2xl border border-emerald-200/80 bg-emerald-50/30 flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="font-bold text-slate-800 text-xs sm:text-sm truncate">${idx + 1}. ${escapeHtml(s.studentName)}</div>
+            <div class="text-[11px] text-slate-500 mt-0.5">รหัส ${escapeHtml(s.studentId || '-')} • ครู: ${escapeHtml(s.teacherName || '-')}</div>
+          </div>
+          <span class="shrink-0 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold font-mono">${escapeHtml(s.time || 'มาแล้ว')}</span>
+        </div>
+      `).join('');
+    }
+  }
+
+  if (absentBox) {
+    const filtered = todayAbsentCache.filter(s =>
+      !q ||
+      (s.name || '').toLowerCase().includes(q) ||
+      (s.studentId || '').toLowerCase().includes(q)
+    );
+    if (filtered.length === 0) {
+      absentBox.innerHTML = '<div class="col-span-full text-center py-8 text-xs text-emerald-600 font-semibold bg-emerald-50 rounded-2xl border border-emerald-200">👏 ยอดเยี่ยม! ไม่มีนักเรียนขาดแถววันนี้</div>';
+    } else {
+      absentBox.innerHTML = filtered.map((s, idx) => `
+        <div class="p-3.5 rounded-2xl border border-rose-200/80 bg-rose-50/30 flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="font-bold text-slate-800 text-xs sm:text-sm truncate">${idx + 1}. ${escapeHtml(s.name)}</div>
+            <div class="text-[11px] text-slate-500 mt-0.5">รหัส ${escapeHtml(s.studentId || '-')} • สะสม ${escapeHtml(s.percentage ?? '-')}%</div>
+          </div>
+          <span class="shrink-0 px-2.5 py-1 rounded-full bg-rose-100 text-rose-700 text-[11px] font-bold">ขาดแถว</span>
+        </div>
+      `).join('');
     }
   }
 }

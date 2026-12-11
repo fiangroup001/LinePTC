@@ -106,6 +106,33 @@ function setupLoginEventListeners() {
   const btnContactAdmin = document.getElementById('btnContactAdmin');
   const btnBackToRegister = document.getElementById('btnBackToRegister');
   const btnResendOtp = document.getElementById('btnResendOtp');
+  const inputEmail = document.getElementById('inputEmail');
+  const btnToggleRegPassword = document.getElementById('btnToggleRegPassword');
+  const regPassword = document.getElementById('regPassword');
+
+  // ป้องกัน Browser Autofill มากรอกเองตอนเปิดหน้าเว็บ
+  [inputEmail, inputPassword].forEach(el => {
+    if (!el) return;
+    el.value = '';
+    el.addEventListener('focus', () => el.removeAttribute('readonly'), { once: true });
+    el.addEventListener('click', () => el.removeAttribute('readonly'), { once: true });
+  });
+  setTimeout(() => {
+    if (inputEmail && document.activeElement !== inputEmail) inputEmail.value = '';
+    if (inputPassword && document.activeElement !== inputPassword) inputPassword.value = '';
+  }, 120);
+
+  if (btnToggleRegPassword && regPassword) {
+    btnToggleRegPassword.addEventListener('click', () => {
+      const isPass = regPassword.getAttribute('type') === 'password';
+      regPassword.setAttribute('type', isPass ? 'text' : 'password');
+      const regEye = document.getElementById('regEyeIcon');
+      if (regEye) {
+        regEye.setAttribute('data-lucide', isPass ? 'eye-off' : 'eye');
+        if (window.lucide) lucide.createIcons();
+      }
+    });
+  }
 
   if (tabLogin) tabLogin.addEventListener('click', () => { stopOtpTimer(); switchAuthTab('login'); });
   if (tabRegister) tabRegister.addEventListener('click', () => { stopOtpTimer(); switchAuthTab('register'); });
