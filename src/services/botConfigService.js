@@ -137,14 +137,18 @@ export async function getBotData() {
 
   if (isSupabaseConfigured() && supabase) {
     try {
-      // ใช้ Timeout 1.5 วินาที เพื่อไม่ให้เซิร์ฟเวอร์ค้างกรณีเน็ตช้าหรือ Supabase ล่ม
+      // ใช้ Timeout 5 วินาที เพื่อไม่ให้เซิร์ฟเวอร์ค้างกรณีเน็ตช้าหรือ Supabase ล่ม
       const fetchPromise = Promise.all([
         supabase.from('bot_configs').select('*').order('created_at', { ascending: true }),
         supabase.from('known_groups').select('*').order('last_seen', { ascending: false })
       ]);
-      const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 1500));
+      const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 5000));
 
       const [botsRes, groupsRes] = await Promise.race([fetchPromise, timeoutPromise]);
+
+      if (botsRes?.error) {
+        console.error('[BotConfigService] Supabase select error:', botsRes.error.message);
+      }
 
       if (botsRes && !botsRes.error && Array.isArray(botsRes.data)) {
         const bots = botsRes.data
@@ -175,6 +179,21 @@ export async function getBotData() {
 export async function getBotById(id) {
   const data = await getBotData();
   return data.bots.find(b => b.id === id) || null;
+}
+
+/**
+ * Execute a Supabase mutation with timeout and explicit error checking
+ */
+async function runSupabaseMutation(sbPromise, actionLabel, timeoutMs = 8000) {
+  const timeoutPromise = new Promise((_, reject) =>
+    setTimeout(() => reject(new Error('Supabase request timed out')), timeoutMs)
+  );
+  const res = await Promise.race([sbPromise, timeoutPromise]);
+  if (res && res.error) {
+    console.error(`[BotConfigService] Supabase ${actionLabel} error:`, res.error.message, res.error.code || '');
+    throw new Error('บันทึกข้อมูลลงฐานข้อมูลไม่สำเร็จ (กรุณาตรวจสอบสิทธิ์ฐานข้อมูล หรือ RLS Policy)');
+  }
+  return res;
 }
 
 /**
@@ -246,11 +265,11 @@ export async function upsertBot(botInput) {
     // Ignore
   }
 
-  // ซิงค์ไปยัง Supabase ทันที พร้อม timeout 2 วินาที
+  // ซิงค์ไปยัง Supabase ทันที พร้อมตรวจสอบ error จริง
   if (isSupabaseConfigured() && supabase) {
     const compoundAlertType = `${cleanBot.alertType}|${cleanBot.calcMode || 'realtime'}`;
-    try {
-      const sbPromise = supabase.from('bot_configs').upsert({
+    await runSupabaseMutation(
+      supabase.from('bot_configs').upsert({
         id: cleanBot.id,
         name: cleanBot.name,
         channel_access_token: cleanBot.channelAccessToken,
@@ -260,12 +279,9 @@ export async function upsertBot(botInput) {
         alert_type: compoundAlertType,
         enabled: cleanBot.enabled,
         updated_at: nowStr
-      });
-      const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 2000));
-      await Promise.race([sbPromise, timeoutPromise]);
-    } catch (e) {
-      console.warn('[BotConfigService] Supabase upsert warning:', e.message);
-    }
+      }),
+      'upsert'
+    );
   }
 
   return cleanBot;
@@ -289,13 +305,10 @@ export async function deleteBot(id) {
 
   // รอให้ Supabase ทำการลบจริง เพื่อป้องกันการดึง bot เก่ากลับมาฟื้นคืนชีพ
   if (isSupabaseConfigured() && supabase) {
-    try {
-      const delPromise = supabase.from('bot_configs').delete().eq('id', cleanId);
-      const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 2500));
-      await Promise.race([delPromise, timeoutPromise]);
-    } catch (err) {
-      console.warn('[BotConfigService] Supabase delete warning:', err.message);
-    }
+    await runSupabaseMutation(
+      supabase.from('bot_configs').delete().eq('id', cleanId),
+      'delete'
+    );
   }
 
   try {
@@ -437,13 +450,10 @@ export async function bulkUpdateBots(botIds, updates = {}) {
 
   // Batch Upsert ไปยัง Supabase ในรอบเดียว
   if (isSupabaseConfigured() && supabase && sbRows.length > 0) {
-    try {
-      const sbPromise = supabase.from('bot_configs').upsert(sbRows);
-      const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 3000));
-      await Promise.race([sbPromise, timeoutPromise]);
-    } catch (err) {
-      console.warn('[BotConfigService] Bulk Supabase update warning:', err.message);
-    }
+    await runSupabaseMutation(
+      supabase.from('bot_configs').upsert(sbRows),
+      'bulk upsert'
+    );
   }
 
   return updatedBots;
@@ -470,13 +480,10 @@ export async function bulkDeleteBots(botIds) {
   }
 
   if (isSupabaseConfigured() && supabase) {
-    try {
-      const delPromise = supabase.from('bot_configs').delete().in('id', cleanIds);
-      const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 3000));
-      await Promise.race([delPromise, timeoutPromise]);
-    } catch (err) {
-      console.warn('[BotConfigService] Bulk Supabase delete warning:', err.message);
-    }
+    await runSupabaseMutation(
+      supabase.from('bot_configs').delete().in('id', cleanIds),
+      'bulk delete'
+    );
   }
 
   for (const id of cleanIds) {
