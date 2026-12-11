@@ -1,0 +1,487 @@
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { supabase, isSupabaseConfigured } from './supabaseClient.js';
+import { resetBotSentHistory } from './schedulerService.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const BUNDLED_DATA_FILE = path.resolve(__dirname, '../../data/botConfigs.json');
+const TMP_DATA_FILE = path.join('/tmp', 'botConfigs.json');
+const IS_VERCEL = Boolean(process.env.VERCEL);
+const DATA_FILE = IS_VERCEL ? TMP_DATA_FILE : BUNDLED_DATA_FILE;
+
+function isReservedSystemId(id) {
+  return typeof id === 'string' && id.trim().startsWith('__system_');
+}
+
+function assertMutableBotId(id) {
+  if (!id || typeof id !== 'string' || !id.trim()) {
+    throw new Error('Invalid bot ID');
+  }
+  const clean = id.trim();
+  if (isReservedSystemId(clean)) {
+    throw new Error('Cannot modify or delete system-reserved IDs');
+  }
+  return clean;
+}
+
+// In-memory cache for fast local access
+let cache = {
+  bots: [],
+  knownGroups: []
+};
+
+/**
+ * โหลดข้อมูลเริ่มต้นจากไฟล์ JSON ในเครื่อง (เร็วที่สุด 0ms)
+ * รองรับทั้ง Local Environment และ Vercel Serverless Function (/tmp writable)
+ */
+function readLocalFile() {
+  try {
+    let targetPath = DATA_FILE;
+    if (IS_VERCEL && !fs.existsSync(TMP_DATA_FILE) && fs.existsSync(BUNDLED_DATA_FILE)) {
+      try {
+        fs.copyFileSync(BUNDLED_DATA_FILE, TMP_DATA_FILE);
+      } catch {
+        targetPath = BUNDLED_DATA_FILE;
+      }
+    }
+
+    if (!fs.existsSync(targetPath)) {
+      if (fs.existsSync(BUNDLED_DATA_FILE)) {
+        targetPath = BUNDLED_DATA_FILE;
+      } else {
+        const initial = { bots: [], knownGroups: [] };
+        try {
+          const dir = path.dirname(targetPath);
+          if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+          fs.writeFileSync(targetPath, JSON.stringify(initial, null, 2), 'utf8');
+        } catch {}
+        return initial;
+      }
+    }
+
+    const content = fs.readFileSync(targetPath, 'utf8');
+    const parsed = JSON.parse(content || '{"bots":[],"knownGroups":[]}');
+    if (!parsed.bots) parsed.bots = [];
+    if (!parsed.knownGroups) parsed.knownGroups = [];
+    return parsed;
+  } catch (err) {
+    console.error('[BotConfigService] อ่านไฟล์ JSON ล้มเหลว:', err.message);
+    return { bots: [], knownGroups: [] };
+  }
+}
+
+/**
+ * บันทึกลงไฟล์ JSON ในเครื่อง พร้อม Fallback กรณี Read-Only File System
+ */
+function writeLocalFile(data) {
+  try {
+    const dir = path.dirname(DATA_FILE);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2), 'utf8');
+    return true;
+  } catch (err) {
+    console.error('[BotConfigService] บันทึกไฟล์ JSON หลักล้มเหลว:', err.message);
+    if (DATA_FILE !== TMP_DATA_FILE) {
+      try {
+        const tmpDir = path.dirname(TMP_DATA_FILE);
+        if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
+        fs.writeFileSync(TMP_DATA_FILE, JSON.stringify(data, null, 2), 'utf8');
+        return true;
+      } catch (tmpErr) {
+        console.error('[BotConfigService] บันทึกไฟล์ /tmp ล้มเหลว:', tmpErr.message);
+      }
+    }
+    return false;
+  }
+}
+
+/**
+ * แปลง row จาก Supabase bot_configs มาเป็น Bot Model
+ */
+function mapFromSupabase(row) {
+  let alertType = row.alert_type || 'present_absent';
+  let calcMode = 'realtime';
+
+  if (alertType.includes('|')) {
+    const parts = alertType.split('|');
+    alertType = parts[0] || 'present_absent';
+    calcMode = parts[1] || 'realtime';
+  } else if (row.calc_mode) {
+    calcMode = row.calc_mode;
+  }
+
+  return {
+    id: row.id,
+    name: row.name || 'บอตแจ้งเตือน',
+    channelAccessToken: row.channel_access_token || '',
+    targetGroupId: row.target_group_id || '',
+    classroom: row.classroom || 'ทั้งหมด',
+    time: row.time || '08:30',
+    alertType,
+    calcMode,
+    enabled: row.enabled !== false,
+    lastSentDate: row.last_sent_date || '',
+    updatedAt: row.updated_at || row.created_at || new Date().toISOString()
+  };
+}
+
+/**
+ * ดึงข้อมูลการตั้งค่าบอตทั้งหมด
+ * อ่านจาก Local File เสมอเพื่อความเร็ว และดึง Supabase อัปเดตควบคู่
+ */
+export async function getBotData() {
+  const local = readLocalFile();
+
+  if (isSupabaseConfigured() && supabase) {
+    try {
+      // ใช้ Timeout 1.5 วินาที เพื่อไม่ให้เซิร์ฟเวอร์ค้างกรณีเน็ตช้าหรือ Supabase ล่ม
+      const fetchPromise = Promise.all([
+        supabase.from('bot_configs').select('*').order('created_at', { ascending: true }),
+        supabase.from('known_groups').select('*').order('last_seen', { ascending: false })
+      ]);
+      const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 1500));
+
+      const [botsRes, groupsRes] = await Promise.race([fetchPromise, timeoutPromise]);
+
+      if (botsRes && !botsRes.error && Array.isArray(botsRes.data)) {
+        const bots = botsRes.data
+          .filter(row => !row.id.startsWith('__system_'))
+          .map(mapFromSupabase);
+        const knownGroups = (groupsRes?.data || []).map(g => ({
+          groupId: g.group_id,
+          groupName: g.group_name || `กลุ่ม (${g.group_id.substring(0, 8)}...)`,
+          lastSeen: g.last_seen
+        }));
+
+        cache = { bots, knownGroups };
+        writeLocalFile(cache);
+        return cache;
+      }
+    } catch {
+      // Supabase timeout or unreachable -> ใช้ Local File ทันที
+    }
+  }
+
+  cache = local;
+  return cache;
+}
+
+/**
+ * ดึงข้อมูลบอตรายตัวตาม ID
+ */
+export async function getBotById(id) {
+  const data = await getBotData();
+  return data.bots.find(b => b.id === id) || null;
+}
+
+/**
+ * บันทึกหรืออัปเดตบอต (เพิ่มใหม่ / แก้ไข)
+ */
+export async function upsertBot(botInput) {
+  const localData = readLocalFile();
+  if (!localData.bots) localData.bots = [];
+
+  const nowStr = new Date().toISOString();
+  const rawId = botInput.id !== undefined && botInput.id !== null ? String(botInput.id).trim() : '';
+  if (rawId && isReservedSystemId(rawId)) {
+    throw new Error('Cannot create or update system-reserved IDs');
+  }
+  const id = rawId || `bot_${Date.now()}`;
+  
+  // ค้นหา bot เดิมจากทั้ง cache และ localData เพื่อความแน่นอน ป้องกันข้อมูล Token สูญหาย
+  let existing = (cache.bots || []).find(b => b.id === id) || localData.bots.find(b => b.id === id);
+  if (!existing && rawId && isSupabaseConfigured() && supabase) {
+    try {
+      const sbRes = await supabase.from('bot_configs').select('*').eq('id', id).maybeSingle();
+      if (sbRes.data) existing = mapFromSupabase(sbRes.data);
+    } catch {}
+  }
+
+  // ตรวจสอบ Token: หากไม่ได้ระบุ หรือเป็นค่าที่ถูก Mask ไว้ (เช่น มี ... หรือ ***) ให้ใช้ Token เดิมที่ปลอดภัย
+  let finalToken = (botInput.channelAccessToken || '').trim();
+  if (!finalToken || finalToken.includes('...') || finalToken === '***' || /^\*+$/.test(finalToken)) {
+    finalToken = existing?.channelAccessToken || '';
+  }
+
+  const cleanBot = {
+    id,
+    name: (botInput.name || existing?.name || 'บอตแจ้งเตือน').trim(),
+    channelAccessToken: finalToken,
+    targetGroupId: (botInput.targetGroupId || existing?.targetGroupId || '').trim(),
+    classroom: (botInput.classroom || existing?.classroom || 'ทั้งหมด').trim(),
+    time: (botInput.time || existing?.time || '08:30').trim(),
+    alertType: botInput.alertType || existing?.alertType || 'present_absent',
+    calcMode: botInput.calcMode || existing?.calcMode || 'realtime',
+    enabled: botInput.enabled !== undefined ? botInput.enabled : (existing ? existing.enabled : true),
+    lastSentDate: existing ? existing.lastSentDate || '' : '',
+    updatedAt: nowStr
+  };
+
+  const idx = localData.bots.findIndex(b => b.id === id);
+  if (idx >= 0) {
+    localData.bots[idx] = cleanBot;
+  } else {
+    localData.bots.push(cleanBot);
+  }
+
+  // อัปเดต In-memory cache ทันที (0ms)
+  if (!cache.bots) cache.bots = [];
+  const cIdx = cache.bots.findIndex(b => b.id === id);
+  if (cIdx >= 0) {
+    cache.bots[cIdx] = cleanBot;
+  } else {
+    cache.bots.push(cleanBot);
+  }
+
+  // บันทึกลง Local File ทันที
+  writeLocalFile(localData);
+
+  // รีเซ็ตประวัติการส่ง เพื่อให้สามารถทดสอบส่งเวลาใหม่ได้ทันที
+  try {
+    resetBotSentHistory(id);
+  } catch {
+    // Ignore
+  }
+
+  // ซิงค์ไปยัง Supabase ทันที พร้อม timeout 2 วินาที
+  if (isSupabaseConfigured() && supabase) {
+    const compoundAlertType = `${cleanBot.alertType}|${cleanBot.calcMode || 'realtime'}`;
+    try {
+      const sbPromise = supabase.from('bot_configs').upsert({
+        id: cleanBot.id,
+        name: cleanBot.name,
+        channel_access_token: cleanBot.channelAccessToken,
+        target_group_id: cleanBot.targetGroupId,
+        classroom: cleanBot.classroom,
+        time: cleanBot.time,
+        alert_type: compoundAlertType,
+        enabled: cleanBot.enabled,
+        updated_at: nowStr
+      });
+      const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 2000));
+      await Promise.race([sbPromise, timeoutPromise]);
+    } catch (e) {
+      console.warn('[BotConfigService] Supabase upsert warning:', e.message);
+    }
+  }
+
+  return cleanBot;
+}
+
+/**
+ * ลบบอต
+ */
+export async function deleteBot(id) {
+  const cleanId = assertMutableBotId(id);
+  const localData = readLocalFile();
+  if (!localData.bots) localData.bots = [];
+
+  // นำออกจาก localData และ cache ทันที
+  localData.bots = localData.bots.filter(b => b.id !== cleanId);
+  writeLocalFile(localData);
+
+  if (cache && Array.isArray(cache.bots)) {
+    cache.bots = cache.bots.filter(b => b.id !== cleanId);
+  }
+
+  // รอให้ Supabase ทำการลบจริง เพื่อป้องกันการดึง bot เก่ากลับมาฟื้นคืนชีพ
+  if (isSupabaseConfigured() && supabase) {
+    try {
+      const delPromise = supabase.from('bot_configs').delete().eq('id', cleanId);
+      const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 2500));
+      await Promise.race([delPromise, timeoutPromise]);
+    } catch (err) {
+      console.warn('[BotConfigService] Supabase delete warning:', err.message);
+    }
+  }
+
+  try {
+    resetBotSentHistory(cleanId);
+  } catch {
+    // Ignore
+  }
+
+  return true;
+}
+
+/**
+ * สลับสถานะเปิด / ปิด การทำงานของบอต
+ */
+export async function toggleBot(id) {
+  const cleanId = assertMutableBotId(id);
+  const bot = await getBotById(cleanId);
+  if (!bot) throw new Error('ไม่พบบอตที่ระบุ');
+
+  bot.enabled = !bot.enabled;
+  return await upsertBot(bot);
+}
+
+/**
+ * อัปเดตเวลาที่ส่งล่าสุด
+ */
+export async function updateLastSent(id, dateStr) {
+  const localData = readLocalFile();
+  const bot = localData.bots.find(b => b.id === id);
+  if (bot) {
+    bot.lastSentDate = dateStr;
+    writeLocalFile(localData);
+  }
+
+  if (isSupabaseConfigured() && supabase) {
+    Promise.resolve(supabase.from('bot_configs').update({
+      last_sent_date: dateStr,
+      updated_at: new Date().toISOString()
+    }).eq('id', id)).then(({ error }) => {
+      if (error) console.warn('[BotConfigService] updateLastSent warning:', error.message);
+    }).catch((err) => {
+      console.warn('[BotConfigService] updateLastSent error:', err?.message || err);
+    });
+  }
+}
+
+/**
+ * บันทึก Group ID ที่บอตเคยได้รับข้อความ
+ */
+export async function recordKnownGroup(groupId, groupName = '') {
+  if (!groupId) return;
+  const nowStr = new Date().toISOString();
+
+  const data = readLocalFile();
+  if (!data.knownGroups) data.knownGroups = [];
+
+  const existing = data.knownGroups.find(g => g.groupId === groupId);
+  if (existing) {
+    existing.lastSeen = nowStr;
+    if (groupName) existing.groupName = groupName;
+  } else {
+    data.knownGroups.push({
+      groupId,
+      groupName: groupName || `กลุ่ม (${groupId.substring(0, 8)}...)`,
+      lastSeen: nowStr
+    });
+  }
+  writeLocalFile(data);
+
+  if (isSupabaseConfigured() && supabase) {
+    Promise.resolve(supabase.from('known_groups').upsert({
+      group_id: groupId,
+      group_name: groupName || `กลุ่ม (${groupId.substring(0, 8)}...)`,
+      last_seen: nowStr
+    })).then(({ error }) => {
+      if (error) console.warn('[BotConfigService] recordKnownGroup warning:', error.message);
+    }).catch((err) => {
+      console.warn('[BotConfigService] recordKnownGroup error:', err?.message || err);
+    });
+  }
+}
+
+/**
+ * อัปเดตการตั้งค่าบอตหลายตัวพร้อมกัน (Bulk Update)
+ * ทำงานแบบ High-Speed Batch ในรอบเดียว
+ */
+export async function bulkUpdateBots(botIds, updates = {}) {
+  if (!Array.isArray(botIds) || botIds.length === 0) {
+    throw new Error('กรุณาเลือกบอตที่ต้องการตั้งค่าอย่างน้อย 1 ตัว');
+  }
+  const cleanIds = botIds.map(assertMutableBotId);
+
+  const localData = readLocalFile();
+  if (!localData.bots) localData.bots = [];
+
+  const nowStr = new Date().toISOString();
+  const updatedBots = [];
+  const sbRows = [];
+
+  for (const id of cleanIds) {
+    let idx = localData.bots.findIndex(b => b.id === id);
+    let existing = idx >= 0 ? localData.bots[idx] : (cache.bots || []).find(b => b.id === id);
+    if (!existing) continue;
+
+    const modified = {
+      ...existing,
+      time: updates.time || existing.time || '08:30',
+      enabled: updates.enabled !== undefined ? updates.enabled : existing.enabled,
+      alertType: updates.alertType || existing.alertType || 'present_absent',
+      calcMode: updates.calcMode || existing.calcMode || 'realtime',
+      updatedAt: nowStr
+    };
+
+    if (idx >= 0) {
+      localData.bots[idx] = modified;
+    } else {
+      localData.bots.push(modified);
+    }
+    updatedBots.push(modified);
+
+    sbRows.push({
+      id: modified.id,
+      name: modified.name,
+      channel_access_token: modified.channelAccessToken,
+      target_group_id: modified.targetGroupId,
+      classroom: modified.classroom,
+      time: modified.time,
+      alert_type: `${modified.alertType}|${modified.calcMode || 'realtime'}`,
+      enabled: modified.enabled,
+      updated_at: nowStr
+    });
+
+    try { resetBotSentHistory(id); } catch {}
+  }
+
+  // อัปเดต Cache และ Local File
+  writeLocalFile(localData);
+  cache = localData;
+
+  // Batch Upsert ไปยัง Supabase ในรอบเดียว
+  if (isSupabaseConfigured() && supabase && sbRows.length > 0) {
+    try {
+      const sbPromise = supabase.from('bot_configs').upsert(sbRows);
+      const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 3000));
+      await Promise.race([sbPromise, timeoutPromise]);
+    } catch (err) {
+      console.warn('[BotConfigService] Bulk Supabase update warning:', err.message);
+    }
+  }
+
+  return updatedBots;
+}
+
+/**
+ * ลบบอตหลายตัวพร้อมกัน (Bulk Delete)
+ * ทำงานแบบ High-Speed Batch ในรอบเดียว
+ */
+export async function bulkDeleteBots(botIds) {
+  if (!Array.isArray(botIds) || botIds.length === 0) {
+    throw new Error('กรุณาเลือกบอตที่ต้องการลบ');
+  }
+  const cleanIds = botIds.map(assertMutableBotId);
+
+  const localData = readLocalFile();
+  if (!localData.bots) localData.bots = [];
+
+  localData.bots = localData.bots.filter(b => !cleanIds.includes(b.id));
+  writeLocalFile(localData);
+
+  if (cache && Array.isArray(cache.bots)) {
+    cache.bots = cache.bots.filter(b => !cleanIds.includes(b.id));
+  }
+
+  if (isSupabaseConfigured() && supabase) {
+    try {
+      const delPromise = supabase.from('bot_configs').delete().in('id', cleanIds);
+      const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 3000));
+      await Promise.race([delPromise, timeoutPromise]);
+    } catch (err) {
+      console.warn('[BotConfigService] Bulk Supabase delete warning:', err.message);
+    }
+  }
+
+  for (const id of cleanIds) {
+    try { resetBotSentHistory(id); } catch {}
+  }
+
+  return { success: true, count: cleanIds.length };
+}
