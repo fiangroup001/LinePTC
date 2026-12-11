@@ -1,4 +1,5 @@
 import { supabase, isSupabaseConfigured } from '../services/supabaseClient.js';
+import { getTeacherProfileByAuthUser } from '../services/userProfileService.js';
 
 export const SESSION_COOKIE_NAME = 'lt_session';
 const SESSION_COOKIE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -132,7 +133,46 @@ export async function requireAuth(req, res, next) {
     });
   }
 
+  const profile = await getTeacherProfileByAuthUser(result.user);
+  if (!profile) {
+    return res.status(403).json({
+      success: false,
+      message: 'บัญชีนี้ยังไม่ได้รับสิทธิ์เข้าใช้งาน กรุณาติดต่อผู้ดูแลระบบ'
+    });
+  }
+  if (profile.status === 'suspended') {
+    return res.status(403).json({
+      success: false,
+      message: 'บัญชีนี้ถูกระงับการใช้งานชั่วคราว'
+    });
+  }
+
   req.user = result.user;
+  req.profile = profile;
   req.authToken = token;
+  return next();
+}
+
+export function requireAdmin(req, res, next) {
+  if (!req.profile || req.profile.role !== 'admin') {
+    return res.status(403).json({
+      success: false,
+      message: 'เฉพาะผู้ดูแลระบบ (Admin) เท่านั้น'
+    });
+  }
+  return next();
+}
+
+export function requireOnboarded(req, res, next) {
+  if (!req.profile) {
+    return res.status(401).json({ success: false, message: 'Unauthorized' });
+  }
+  if (req.profile.role === 'teacher' && (!req.profile.assignedClassrooms || req.profile.assignedClassrooms.length === 0)) {
+    return res.status(403).json({
+      success: false,
+      code: 'ONBOARDING_REQUIRED',
+      message: 'กรุณาเลือกห้องที่ปรึกษาก่อนเข้าใช้งาน'
+    });
+  }
   return next();
 }

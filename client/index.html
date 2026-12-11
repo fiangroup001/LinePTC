@@ -192,10 +192,19 @@
           </div>
         </button>
 
-        <div class="pt-4 px-3 pb-1 text-[10px] font-bold tracking-wider text-slate-500 uppercase">เอกสาร & รายงาน</div>
+        <!-- 6. จัดการผู้ใช้งาน & สิทธิ์อาจารย์ (เฉพาะ Admin) -->
+        <button id="sidebarNavAdminUsers" data-view="admin-users" 
+          class="sidebar-nav-item hidden w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs transition duration-150 cursor-pointer text-slate-400 hover:text-white hover:bg-slate-800/60">
+          <div class="flex items-center space-x-3">
+            <i data-lucide="user-cog" class="w-4 h-4 text-amber-400 stroke-[2]"></i>
+            <span>จัดการผู้ใช้งาน (Admin)</span>
+          </div>
+        </button>
+
+        <div id="sidebarDocsLabel" class="pt-4 px-3 pb-1 text-[10px] font-bold tracking-wider text-slate-500 uppercase">เอกสาร & รายงาน</div>
 
         <!-- เอกสารนำเสนอโครงงาน -->
-        <a href="/proposal.html" target="_blank" rel="noopener noreferrer"
+        <a id="sidebarNavProposal" href="/proposal.html" target="_blank" rel="noopener noreferrer"
           class="w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-xs transition duration-150 text-slate-400 hover:text-blue-300 hover:bg-slate-800/60">
           <i data-lucide="file-text" class="w-4 h-4 text-blue-400 stroke-[2]"></i>
           <span>เอกสารเสนออาจารย์</span>
@@ -219,7 +228,7 @@
             </div>
             <div class="truncate">
               <div class="text-xs font-semibold text-slate-200 truncate" id="sidebarUserEmail">อาจารย์</div>
-              <div class="text-[10px] text-slate-500 font-medium">ครูที่ปรึกษา</div>
+              <div class="text-[10px] text-slate-400 font-medium truncate" id="sidebarUserRoleBadge">กำลังตรวจสอบสิทธิ์...</div>
             </div>
           </div>
           <button id="sidebarBtnLogout" title="ออกจากระบบ" class="p-1.5 text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 rounded-lg transition cursor-pointer">
@@ -263,8 +272,14 @@
                 <span id="headerLiveClock">กำลังโหลดเวลา...</span>
               </div>
 
+              <!-- Admin Users Quick Button (Mobile, Admin Only) -->
+              <button id="btnMobileAdminUsers" type="button" data-action="switch-view" data-view="admin-users" class="hidden md:hidden flex items-center space-x-1 px-2.5 py-1.5 text-xs font-semibold text-amber-700 bg-amber-50 hover:bg-amber-100 rounded-xl border border-amber-200 transition active:scale-95 cursor-pointer" title="จัดการผู้ใช้งาน">
+                <i data-lucide="user-cog" class="w-3.5 h-3.5 text-amber-600 stroke-[2]"></i>
+                <span class="text-[11px]">ผู้ใช้</span>
+              </button>
+
               <!-- Proposal Link (Mobile quick access) -->
-              <a href="/proposal.html" target="_blank" rel="noopener noreferrer" class="md:hidden flex items-center space-x-1 px-2.5 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-xl border border-blue-200 transition active:scale-95" title="เปิดเอกสารโครงการ">
+              <a id="mobileProposalLink" href="/proposal.html" target="_blank" rel="noopener noreferrer" class="md:hidden flex items-center space-x-1 px-2.5 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-xl border border-blue-200 transition active:scale-95" title="เปิดเอกสารโครงการ">
                 <i data-lucide="file-text" class="w-3.5 h-3.5 text-blue-600 stroke-[2]"></i>
                 <span class="text-[11px]">เอกสาร</span>
               </a>
@@ -877,6 +892,61 @@
 
         </section>
 
+        <!-- ======================================================== -->
+        <!-- VIEW 6: ADMIN USER MANAGEMENT (จัดการสิทธิ์อีเมลอาจารย์) -->
+        <!-- ======================================================== -->
+        <section id="viewAdminUsers" class="view-panel view-anim space-y-6 hidden">
+          <div class="bg-gradient-to-r from-slate-900 via-amber-950 to-slate-900 rounded-3xl p-5 sm:p-6 text-white shadow-lg border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div class="space-y-1">
+              <div class="inline-flex items-center space-x-2 px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/30 text-amber-300 text-[11px] font-semibold">
+                <i data-lucide="shield" class="w-3 h-3 stroke-[2]"></i>
+                <span>Admin Access Control</span>
+              </div>
+              <h2 class="text-xl font-black tracking-tight text-white">จัดการรายชื่ออีเมลอาจารย์และสิทธิ์ห้องเรียน</h2>
+              <p class="text-xs text-slate-300">เพิ่มอีเมลที่อนุญาตให้ลงทะเบียน OTP และตรวจสอบ/ปรับเปลี่ยนห้องที่ปรึกษา</p>
+            </div>
+            <div class="bg-white/10 px-4 py-2.5 rounded-2xl border border-white/10 text-center shrink-0">
+              <div class="text-[10px] text-slate-300">บัญชีทั้งหมด</div>
+              <div class="text-xl font-black text-amber-300" id="adminUsersCount">0</div>
+            </div>
+          </div>
+
+          <!-- Add Whitelist Emails Card -->
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 space-y-4">
+            <h3 class="text-sm font-bold text-slate-800 flex items-center space-x-2">
+              <i data-lucide="user-plus" class="w-4 h-4 text-blue-600"></i>
+              <span>เพิ่มอีเมลอาจารย์เข้าสู่ระบบ (Whitelist)</span>
+            </h3>
+            <form id="adminAddUsersForm" class="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+              <div class="md:col-span-6 space-y-1">
+                <label class="block text-xs font-semibold text-slate-600">อีเมลอาจารย์ (ใส่ได้หลายอีเมล คั่นด้วย Enter หรือ ,)</label>
+                <textarea id="adminAddEmails" rows="2" required placeholder="teacher1@ptn.ac.th, teacher2@ptn.ac.th" class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"></textarea>
+              </div>
+              <div class="md:col-span-3 space-y-1">
+                <label class="block text-xs font-semibold text-slate-600">ชื่ออาจารย์ (กรณีเพิ่ม 1 คน)</label>
+                <input type="text" id="adminAddFullName" placeholder="เช่น อ.สมชาย" class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500">
+              </div>
+              <div class="md:col-span-1 space-y-1">
+                <label class="block text-xs font-semibold text-slate-600">สิทธิ์</label>
+                <select id="adminAddRole" class="w-full px-2 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500">
+                  <option value="teacher">ครู</option>
+                  <option value="admin">Admin</option>
+                </select>
+              </div>
+              <div class="md:col-span-2">
+                <button type="submit" class="w-full py-2 px-4 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-sm transition cursor-pointer">
+                  + เพิ่มสิทธิ์อีเมล
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Users List -->
+          <div id="adminUsersContainer" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div class="text-center py-10 text-slate-400 text-xs bg-white rounded-2xl border border-dashed border-slate-200 col-span-full">กำลังโหลดรายชื่อ...</div>
+          </div>
+        </section>
+
       </main>
 
       <!-- Footer -->
@@ -1155,6 +1225,91 @@
           <button type="submit" class="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold shadow-md shadow-indigo-600/25 cursor-pointer">
             บันทึกการตั้งค่าทั้งหมด
           </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ======================================================== -->
+  <!-- MODAL: TEACHER ONBOARDING (เลือกห้องที่ปรึกษาครั้งแรก) -->
+  <!-- ======================================================== -->
+  <div id="onboardingModal" class="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4 hidden">
+    <div class="bg-white w-full max-w-2xl rounded-3xl shadow-2xl p-6 sm:p-7 space-y-4 max-h-[90vh] flex flex-col">
+      <div class="flex items-start justify-between border-b border-slate-100 pb-4">
+        <div>
+          <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200 mb-1">
+            ตั้งค่าบัญชีครั้งแรก (Onboarding)
+          </span>
+          <h3 class="text-lg font-extrabold text-slate-900">เลือกห้องเรียนที่คุณเป็นที่ปรึกษา</h3>
+          <p class="text-xs text-slate-500 mt-0.5">เลือกได้ 1 ห้องหรือมากกว่า • เมื่อยืนยันแล้วจะล็อกสิทธิ์เฉพาะห้องที่เลือก (หากต้องการเปลี่ยนให้แจ้งแอดมิน)</p>
+        </div>
+        <button type="button" id="btnOnboardingLogout" class="px-3 py-1.5 text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 rounded-xl cursor-pointer">
+          ออกจากระบบ
+        </button>
+      </div>
+
+      <input type="text" id="onboardingSearchRoom" placeholder="พิมพ์ค้นหาห้อง เช่น ชทค.3/1, ชอ.1/1..." class="w-full px-3.5 py-2.5 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500">
+
+      <div id="onboardingRoomsGrid" class="flex-1 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 gap-2 p-1 max-h-72 border border-slate-100 rounded-2xl bg-slate-50/50">
+        <div class="col-span-full text-center py-8 text-xs text-slate-400">กำลังโหลดรายชื่อห้องเรียน...</div>
+      </div>
+
+      <div class="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="text-xs text-slate-600">
+          ห้องที่เลือก: <strong id="onboardingSelectedPreview" class="text-blue-700">ยังไม่ได้เลือก</strong>
+        </div>
+        <button type="button" id="btnConfirmOnboarding" class="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs sm:text-sm font-bold shadow-md shadow-blue-600/25 cursor-pointer">
+          ยืนยันเข้าสู่แดชบอร์ดห้อง
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================== -->
+  <!-- MODAL: ADMIN EDIT USER (แก้ไขสิทธิ์/ห้องของอาจารย์) -->
+  <!-- ======================================================== -->
+  <div id="adminEditUserModal" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 hidden">
+    <div class="bg-white w-full max-w-lg rounded-3xl shadow-2xl p-6 space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div>
+          <h3 class="font-bold text-base text-slate-900">แก้ไขสิทธิ์ผู้ใช้งาน</h3>
+          <p id="editUserEmailLabel" class="text-xs text-slate-500 font-mono"></p>
+        </div>
+        <button type="button" id="btnCloseEditUserModal" class="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <form id="adminEditUserForm" class="space-y-3.5">
+        <input type="hidden" id="editUserEmailInput">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">บทบาท (Role)</label>
+            <select id="editUserRole" class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl">
+              <option value="teacher">อาจารย์ที่ปรึกษา</option>
+              <option value="admin">ผู้ดูแลระบบ (Admin)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">สถานะบัญชี</label>
+            <select id="editUserStatus" class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl">
+              <option value="active">ใช้งานปกติ (Active)</option>
+              <option value="pending">รอลงทะเบียน (Pending)</option>
+              <option value="suspended">ระงับการใช้งาน (Suspended)</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">ชื่ออาจารย์</label>
+          <input type="text" id="editUserFullName" class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">ห้องที่ปรึกษา (คั่นด้วยจุลภาค , เช่น ชทค.3/1, ชทค.3/2 — ปล่อยว่างเพื่อให้ครูเลือกใหม่)</label>
+          <input type="text" id="editUserClassrooms" placeholder="ชทค.3/1" class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl">
+        </div>
+        <div class="pt-2 flex justify-end space-x-2 border-t border-slate-100">
+          <button type="button" id="btnCancelEditUserModal" class="px-4 py-2 border border-slate-200 rounded-xl text-xs font-semibold text-slate-600 cursor-pointer">ยกเลิก</button>
+          <button type="submit" class="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold cursor-pointer">บันทึกการเปลี่ยนแปลง</button>
         </div>
       </form>
     </div>

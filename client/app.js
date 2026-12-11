@@ -39,6 +39,8 @@ let statusPieChartInstance = null;
 let gradeBarChartInstance = null;
 let cachedBots = [];
 let selectedBotIds = new Set();
+let currentUserProfile = null;
+let adminUsersCache = [];
 
 function escapeHtml(value) {
   if (value === null || value === undefined) return '';
@@ -95,9 +97,40 @@ document.addEventListener('DOMContentLoaded', async () => {
     lucide.createIcons();
   }
 
-  setupEventListeners();
+  // โหลดสิทธิ์และโปรไฟล์ผู้ใช้งาน (Admin หรือ ครูที่ปรึกษา)
+  try {
+    const meRes = await window.authFetch('/api/me');
+    const meJson = await meRes.json();
+    if (!meRes.ok || !meJson.success || !meJson.data) {
+      throw new Error(meJson.message || 'ไม่สามารถตรวจสอบสิทธิ์ผู้ใช้งานได้');
+    }
+    currentUserProfile = meJson.data;
+  } catch (err) {
+    await Swal.fire({
+      position: 'center',
+      icon: 'error',
+      title: 'ไม่สามารถเข้าใช้งานได้',
+      text: err.message || 'บัญชีนี้ยังไม่ได้รับสิทธิ์เข้าใช้งาน กรุณาติดต่อผู้ดูแลระบบ',
+      confirmButtonColor: '#2563eb'
+    });
+    if (typeof window.logoutUser === 'function') {
+      await window.logoutUser();
+    } else {
+      window.location.href = '/login.html';
+    }
+    return;
+  }
 
-  // เติมตัวเลือกห้องเรียนทันที 100% จาก DEFAULT_CLASSROOMS ไม่ต้องรอโหลด ป้องกันดรอปดาวน์ว่าง
+  if (currentUserProfile.needsClassroomSelection) {
+    const completed = await runOnboardingFlow();
+    if (!completed) return;
+  }
+
+  applyRoleUI(currentUserProfile);
+  setupEventListeners();
+  setupAdminUsersView();
+
+  // เติมตัวเลือกห้องเรียนตามสิทธิ์
   populateModalClassrooms();
   populateAbsentClassFilter();
   updateClassFilterOptions();
@@ -145,7 +178,13 @@ async function loadAllClassrooms() {
     const res = await window.authFetch('/api/classrooms');
     const result = await res.json();
     if (result.success && Array.isArray(result.data) && result.data.length > 0) {
-      allClassesList = result.data;
+      allClassesList = result.data.map(item => {
+        if (typeof item === 'string') {
+          const found = DEFAULT_CLASSROOMS.find(d => d.classroom === item);
+          return found || { classroom: item, gradeLevel: '' };
+        }
+        return item;
+      });
       populateModalClassrooms();
       populateAbsentClassFilter();
       updateClassFilterOptions();
@@ -184,11 +223,22 @@ const VIEW_CONFIG = {
     sectionId: 'viewBotConfig',
     title: 'จัดการบอต & แจ้งเตือน LINE',
     subtitle: 'ตั้งค่าระบบอัตโนมัติแจ้งยอดเข้าแถวไปยังกลุ่มไลน์ครูประจำชั้น'
+  },
+  'admin-users': {
+    sectionId: 'viewAdminUsers',
+    title: 'จัดการผู้ใช้งาน (Admin)',
+    subtitle: 'เพิ่มสิทธิ์อีเมลอาจารย์และกำหนดห้องที่ปรึกษา'
   }
 };
 
 function switchView(viewName) {
+  if (viewName === 'admin-users' && currentUserProfile?.role !== 'admin') {
+    viewName = 'dashboard';
+  }
   if (!VIEW_CONFIG[viewName]) viewName = 'dashboard';
+  if (viewName === 'admin-users') {
+    loadAdminUsers();
+  }
 
   // 1. Update Sections Visibility
   Object.keys(VIEW_CONFIG).forEach(key => {
@@ -548,6 +598,22 @@ function populateModalClassrooms() {
   const select = document.getElementById('modalClassroom');
   if (!select) return;
 
+  const isTeacher = currentUserProfile?.role === 'teacher';
+  if (isTeacher) {
+    const rooms = currentUserProfile.assignedClassrooms || [];
+    select.innerHTML = '';
+    rooms.forEach(room => {
+      const opt = document.createElement('option');
+      opt.value = room;
+      opt.innerText = `ห้อง ${room}`;
+      select.appendChild(opt);
+    });
+    if (rooms.length === 1) {
+      select.value = rooms[0];
+    }
+    return;
+  }
+
   // หากโหลดตัวเลือกครบ 10 ห้องขึ้นไปแล้ว ไม่จำเป็นต้องล้างสร้างใหม่ซ้ำๆ
   if (select.children.length > 10 && allClassesList.length > 0 && select.children.length >= allClassesList.length) {
     return;
@@ -569,7 +635,23 @@ function populateModalClassrooms() {
 
 function populateAbsentClassFilter() {
   const select = document.getElementById('absentClassFilter');
-  if (!select || select.children.length > 10) return;
+  if (!select) return;
+
+  const isTeacher = currentUserProfile?.role === 'teacher';
+  if (isTeacher) {
+    const rooms = currentUserProfile.assignedClassrooms || [];
+    select.innerHTML = rooms.length > 1 ? '<option value="">ทุกห้องที่ดูแล</option>' : '';
+    rooms.forEach(room => {
+      const opt = document.createElement('option');
+      opt.value = room;
+      opt.innerText = `ห้อง ${room}`;
+      select.appendChild(opt);
+    });
+    if (rooms.length === 1) select.value = rooms[0];
+    return;
+  }
+
+  if (select.children.length > 10) return;
 
   const currentVal = select.value;
   select.innerHTML = '<option value="">ทุกกลุ่มเรียน/ห้อง</option>';
@@ -1400,6 +1482,7 @@ function setupBotModal() {
         }
 
         closeBotModal();
+        await loadBots();
         await Swal.fire({
           position: 'center',
           icon: 'success',
@@ -1409,7 +1492,6 @@ function setupBotModal() {
           confirmButtonText: 'ตกลง',
           timer: 2000
         });
-        loadBots();
       } catch (err) {
         Swal.fire({
           position: 'center',
@@ -2351,5 +2433,361 @@ function setupLiveScanControls() {
 
   if (teacherFilter) {
     teacherFilter.addEventListener('change', () => loadLiveScans(false));
+  }
+}
+
+
+// ============================================================================
+// RBAC UI Scoping, Onboarding & Admin User Management
+// ============================================================================
+
+function applyRoleUI(profile) {
+  if (!profile) return;
+  const isAdmin = profile.role === 'admin';
+  const rooms = profile.assignedClassrooms || [];
+
+  const roleBadge = document.getElementById('sidebarUserRoleBadge');
+  if (roleBadge) {
+    roleBadge.textContent = isAdmin
+      ? 'ผู้ดูแลระบบ (Admin)'
+      : `ที่ปรึกษา: ${rooms.join(', ') || 'ยังไม่เลือกห้อง'}`;
+  }
+
+  const adminNav = document.getElementById('sidebarNavAdminUsers');
+  const mobileAdminBtn = document.getElementById('btnMobileAdminUsers');
+  if (adminNav) adminNav.classList.toggle('hidden', !isAdmin);
+  if (mobileAdminBtn) mobileAdminBtn.classList.toggle('hidden', !isAdmin);
+
+  const btnRefresh = document.getElementById('btnRefresh');
+  const btnCheckNow = document.getElementById('btnCheckAlertsNow');
+  const sidebarProposal = document.getElementById('sidebarNavProposal');
+  const sidebarDocsLabel = document.getElementById('sidebarDocsLabel');
+  const mobileProposal = document.getElementById('mobileProposalLink');
+
+  if (!isAdmin) {
+    if (btnRefresh) btnRefresh.classList.add('hidden');
+    if (btnCheckNow) btnCheckNow.classList.add('hidden');
+    if (sidebarProposal) sidebarProposal.classList.add('hidden');
+    if (sidebarDocsLabel) sidebarDocsLabel.classList.add('hidden');
+    if (mobileProposal) mobileProposal.classList.add('hidden');
+
+    const topSubtitle = document.getElementById('topBarSubtitle');
+    if (topSubtitle) {
+      topSubtitle.textContent = `แดชบอร์ดเฉพาะห้องที่ปรึกษา (${rooms.join(', ')})`;
+    }
+  }
+}
+
+async function runOnboardingFlow() {
+  const modal = document.getElementById('onboardingModal');
+  const grid = document.getElementById('onboardingRoomsGrid');
+  const searchInput = document.getElementById('onboardingSearchRoom');
+  const previewEl = document.getElementById('onboardingSelectedPreview');
+  const confirmBtn = document.getElementById('btnConfirmOnboarding');
+  const logoutBtn = document.getElementById('btnOnboardingLogout');
+
+  if (!modal || !grid || !confirmBtn) return true;
+
+  if (logoutBtn) {
+    logoutBtn.onclick = () => {
+      if (typeof window.logoutUser === 'function') window.logoutUser();
+    };
+  }
+
+  modal.classList.remove('hidden');
+
+  let roomOptions = [...DEFAULT_CLASSROOMS];
+  try {
+    const res = await window.authFetch('/api/me/classroom-options');
+    const json = await res.json();
+    if (json.success && Array.isArray(json.data) && json.data.length > 0) {
+      roomOptions = json.data;
+    }
+  } catch {
+    // Fallback to DEFAULT_CLASSROOMS
+  }
+
+  const selectedRooms = new Set();
+
+  const renderGrid = (query = '') => {
+    const q = query.trim().toLowerCase();
+    const filtered = roomOptions.filter(r =>
+      !q || (r.classroom || '').toLowerCase().includes(q) || (r.gradeLevel || '').toLowerCase().includes(q)
+    );
+
+    if (filtered.length === 0) {
+      grid.innerHTML = '<div class="col-span-full text-center py-6 text-xs text-slate-400">ไม่พบห้องเรียนที่ค้นหา</div>';
+      return;
+    }
+
+    grid.innerHTML = filtered.map(r => {
+      const checked = selectedRooms.has(r.classroom);
+      const safeRoom = escapeHtml(r.classroom);
+      const safeGrade = escapeHtml(r.gradeLevel || '');
+      return `
+        <label class="flex items-center space-x-2 p-2.5 rounded-xl border ${checked ? 'bg-blue-50 border-blue-400 text-blue-800' : 'bg-white border-slate-200 text-slate-700'} cursor-pointer text-xs font-semibold hover:border-blue-300 transition">
+          <input type="checkbox" class="onboarding-room-cb rounded text-blue-600" value="${safeRoom}" ${checked ? 'checked' : ''}>
+          <span class="truncate">${safeRoom}</span>
+          <span class="text-[10px] text-slate-400 ml-auto">${safeGrade}</span>
+        </label>
+      `;
+    }).join('');
+  };
+
+  const updatePreview = () => {
+    if (previewEl) {
+      previewEl.textContent = selectedRooms.size > 0 ? Array.from(selectedRooms).join(', ') : 'ยังไม่ได้เลือก';
+    }
+  };
+
+  grid.addEventListener('change', (e) => {
+    const cb = e.target.closest('.onboarding-room-cb');
+    if (!cb) return;
+    if (cb.checked) selectedRooms.add(cb.value);
+    else selectedRooms.delete(cb.value);
+    updatePreview();
+    renderGrid(searchInput ? searchInput.value : '');
+  });
+
+  if (searchInput) {
+    searchInput.addEventListener('input', () => renderGrid(searchInput.value));
+  }
+
+  renderGrid('');
+  updatePreview();
+
+  return new Promise((resolve) => {
+    confirmBtn.onclick = async () => {
+      if (selectedRooms.size === 0) {
+        Swal.fire({ position: 'center', icon: 'warning', title: 'กรุณาเลือกห้องที่ปรึกษา', text: 'กรุณาเลือกอย่างน้อย 1 ห้องก่อนเข้าใช้งาน' });
+        return;
+      }
+
+      const ask = await Swal.fire({
+        position: 'center',
+        icon: 'question',
+        title: 'ยืนยันห้องที่ปรึกษา?',
+        text: `คุณเลือกห้อง: ${Array.from(selectedRooms).join(', ')} (เมื่อยืนยันแล้วจะล็อกสิทธิ์เฉพาะห้องนี้)`,
+        showCancelButton: true,
+        confirmButtonText: 'ยืนยัน',
+        cancelButtonText: 'ตรวจสอบอีกครั้ง',
+        confirmButtonColor: '#2563eb'
+      });
+
+      if (!ask.isConfirmed) return;
+
+      confirmBtn.disabled = true;
+      try {
+        const res = await window.authFetch('/api/me/classrooms', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ classrooms: Array.from(selectedRooms) })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error(data.message || 'ไม่สามารถบันทึกห้องที่ปรึกษาได้');
+        }
+        currentUserProfile = data.data;
+        modal.classList.add('hidden');
+        resolve(true);
+      } catch (err) {
+        Swal.fire({ position: 'center', icon: 'error', title: 'บันทึกไม่สำเร็จ', text: err.message });
+        confirmBtn.disabled = false;
+      }
+    };
+  });
+}
+
+function setupAdminUsersView() {
+  const addForm = document.getElementById('adminAddUsersForm');
+  const container = document.getElementById('adminUsersContainer');
+  const editModal = document.getElementById('adminEditUserModal');
+  const editForm = document.getElementById('adminEditUserForm');
+  const btnCloseEdit = document.getElementById('btnCloseEditUserModal');
+  const btnCancelEdit = document.getElementById('btnCancelEditUserModal');
+
+  if (btnCloseEdit && editModal) btnCloseEdit.addEventListener('click', () => editModal.classList.add('hidden'));
+  if (btnCancelEdit && editModal) btnCancelEdit.addEventListener('click', () => editModal.classList.add('hidden'));
+
+  if (addForm) {
+    addForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const emails = document.getElementById('adminAddEmails')?.value.trim() || '';
+      const fullName = document.getElementById('adminAddFullName')?.value.trim() || '';
+      const role = document.getElementById('adminAddRole')?.value || 'teacher';
+
+      if (!emails) return;
+
+      try {
+        const res = await window.authFetch('/api/admin/users', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ emails, fullName, role })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.message || 'เพิ่มผู้ใช้งานไม่สำเร็จ');
+
+        addForm.reset();
+        await loadAdminUsers();
+        Toast.fire({ icon: 'success', title: 'เพิ่มสิทธิ์อีเมลสำเร็จ', text: data.message });
+      } catch (err) {
+        Swal.fire({ position: 'center', icon: 'error', title: 'เกิดข้อผิดพลาด', text: err.message });
+      }
+    });
+  }
+
+  if (container) {
+    container.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-user-action]');
+      if (!btn) return;
+      const action = btn.dataset.userAction;
+      const email = btn.dataset.userEmail;
+      if (!email) return;
+
+      if (action === 'edit-user') {
+        openEditUserModal(email);
+      } else if (action === 'delete-user') {
+        deleteAdminUser(email);
+      }
+    });
+  }
+
+  if (editForm) {
+    editForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = document.getElementById('editUserEmailInput')?.value || '';
+      const role = document.getElementById('editUserRole')?.value || 'teacher';
+      const status = document.getElementById('editUserStatus')?.value || 'active';
+      const fullName = document.getElementById('editUserFullName')?.value.trim() || '';
+      const rawRooms = document.getElementById('editUserClassrooms')?.value || '';
+      const assignedClassrooms = rawRooms
+        .split(',')
+        .map(s => s.trim())
+        .filter(Boolean);
+
+      try {
+        const res = await window.authFetch(`/api/admin/users/${encodeURIComponent(email)}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ role, status, fullName, assignedClassrooms })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.message || 'อัปเดตไม่สำเร็จ');
+        if (editModal) editModal.classList.add('hidden');
+        await loadAdminUsers();
+        Toast.fire({ icon: 'success', title: 'อัปเดตสิทธิ์เรียบร้อย' });
+      } catch (err) {
+        Swal.fire({ position: 'center', icon: 'error', title: 'บันทึกไม่สำเร็จ', text: err.message });
+      }
+    });
+  }
+}
+
+async function loadAdminUsers() {
+  if (currentUserProfile?.role !== 'admin') return;
+  const container = document.getElementById('adminUsersContainer');
+  const countEl = document.getElementById('adminUsersCount');
+  if (!container) return;
+
+  try {
+    const res = await window.authFetch('/api/admin/users');
+    const json = await res.json();
+    if (!res.ok || !json.success) throw new Error(json.message || 'โหลดรายชื่อไม่สำเร็จ');
+
+    adminUsersCache = json.data || [];
+    if (countEl) countEl.textContent = adminUsersCache.length;
+
+    if (adminUsersCache.length === 0) {
+      container.innerHTML = '<div class="col-span-full text-center py-10 text-xs text-slate-400 bg-white rounded-2xl border border-dashed border-slate-200">ยังไม่มีรายชื่อผู้ใช้งาน</div>';
+      return;
+    }
+
+    container.innerHTML = adminUsersCache.map(u => {
+      const safeEmail = escapeHtml(u.email);
+      const safeName = escapeHtml(u.fullName || 'ยังไม่ระบุชื่อ');
+      const roleBadge = u.role === 'admin'
+        ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">Admin</span>'
+        : '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800 border border-blue-200">ครูที่ปรึกษา</span>';
+
+      let statusBadge = '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">รอลงทะเบียน</span>';
+      if (u.status === 'active') {
+        statusBadge = '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">ใช้งานอยู่</span>';
+      } else if (u.status === 'suspended') {
+        statusBadge = '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200">ระงับสิทธิ์</span>';
+      }
+
+      const roomsText = u.role === 'admin'
+        ? 'เข้าถึงได้ทั้งหมด (112 ห้อง)'
+        : (u.assignedClassrooms && u.assignedClassrooms.length > 0 ? u.assignedClassrooms.join(', ') : 'ยังไม่เลือกห้อง');
+
+      return `
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs space-y-3">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <div class="font-bold text-slate-800 text-xs sm:text-sm truncate">${safeName}</div>
+              <div class="text-[11px] text-slate-500 font-mono truncate">${safeEmail}</div>
+            </div>
+            <div class="flex items-center space-x-1 shrink-0">${roleBadge}${statusBadge}</div>
+          </div>
+          <div class="text-xs bg-slate-50 p-2.5 rounded-xl border border-slate-100">
+            <span class="text-slate-400">ห้องที่ปรึกษา:</span>
+            <span class="font-semibold text-slate-700">${escapeHtml(roomsText)}</span>
+          </div>
+          <div class="flex items-center justify-end space-x-2 pt-1 border-t border-slate-100">
+            <button type="button" data-user-action="edit-user" data-user-email="${safeEmail}" class="px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-xl cursor-pointer">
+              แก้ไขสิทธิ์ / ห้อง
+            </button>
+            <button type="button" data-user-action="delete-user" data-user-email="${safeEmail}" class="px-3 py-1.5 text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 rounded-xl cursor-pointer">
+              ลบ
+            </button>
+          </div>
+        </div>
+      `;
+    }).join('');
+  } catch (err) {
+    container.innerHTML = `<div class="col-span-full text-center py-8 text-xs text-rose-500">${escapeHtml(err.message)}</div>`;
+  }
+}
+
+function openEditUserModal(email) {
+  const user = adminUsersCache.find(u => u.email === email);
+  if (!user) return;
+
+  const modal = document.getElementById('adminEditUserModal');
+  if (!modal) return;
+
+  document.getElementById('editUserEmailLabel').textContent = user.email;
+  document.getElementById('editUserEmailInput').value = user.email;
+  document.getElementById('editUserRole').value = user.role || 'teacher';
+  document.getElementById('editUserStatus').value = user.status || 'active';
+  document.getElementById('editUserFullName').value = user.fullName || '';
+  document.getElementById('editUserClassrooms').value = (user.assignedClassrooms || []).join(', ');
+
+  modal.classList.remove('hidden');
+}
+
+async function deleteAdminUser(email) {
+  const ask = await Swal.fire({
+    position: 'center',
+    icon: 'warning',
+    title: 'ยืนยันการลบผู้ใช้งาน?',
+    text: `ต้องการลบสิทธิ์อีเมล ${email} ออกจากระบบหรือไม่`,
+    showCancelButton: true,
+    confirmButtonText: 'ลบสิทธิ์',
+    cancelButtonText: 'ยกเลิก',
+    confirmButtonColor: '#e11d48'
+  });
+  if (!ask.isConfirmed) return;
+
+  try {
+    const res = await window.authFetch(`/api/admin/users/${encodeURIComponent(email)}`, {
+      method: 'DELETE'
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) throw new Error(data.message || 'ลบไม่สำเร็จ');
+    await loadAdminUsers();
+    Toast.fire({ icon: 'success', title: 'ลบบัญชีผู้ใช้งานแล้ว' });
+  } catch (err) {
+    Swal.fire({ position: 'center', icon: 'error', title: 'ลบไม่สำเร็จ', text: err.message });
   }
 }

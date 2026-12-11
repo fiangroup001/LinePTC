@@ -194,11 +194,10 @@ export async function searchStudents(query = '', grade = '', classroom = '') {
 }
 
 /**
- * สรุปภาพรวมสถิติ (Overview Statistics)
+ * สรุปภาพรวมสถิติจากรายการนักเรียนที่กำหนด
  */
-export async function getOverviewStats() {
-  const students = await loadAllStudents();
-  if (students.length === 0) {
+export function computeOverviewFromStudents(students) {
+  if (!students || students.length === 0) {
     return {
       totalStudents: 0,
       avgPercentage: 0,
@@ -206,7 +205,8 @@ export async function getOverviewStats() {
       warningCount: 0,
       dangerCount: 0,
       classrooms: [],
-      byGrade: {}
+      byGrade: {},
+      lastUpdated: cache.lastUpdated
     };
   }
 
@@ -280,6 +280,14 @@ export async function getOverviewStats() {
     byGrade,
     lastUpdated: cache.lastUpdated
   };
+}
+
+/**
+ * สรุปภาพรวมสถิติ (Overview Statistics)
+ */
+export async function getOverviewStats() {
+  const students = await loadAllStudents();
+  return computeOverviewFromStudents(students);
 }
 
 /**

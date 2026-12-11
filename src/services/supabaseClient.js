@@ -68,3 +68,17 @@ export const supabase = isSupabaseConfigured()
       }
     })
   : null;
+
+/**
+ * Create a stateless anon client for user auth / OTP flows
+ */
+export function createAnonSupabaseClient() {
+  const { supabaseUrl: url, supabaseKey } = getPublicSupabaseConfig();
+  if (!url || !supabaseKey) return null;
+  return createClient(url, supabaseKey, {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false
+    }
+  });
+}

@@ -218,7 +218,22 @@ async function logoutUser() {
   window.location.href = '/login.html';
 }
 
+async function setSupabaseClientSession(accessToken, refreshToken) {
+  const sb = await initSupabaseAuth();
+  if (!sb || !accessToken || !refreshToken) return false;
+  try {
+    await sb.auth.setSession({
+      access_token: accessToken,
+      refresh_token: refreshToken
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 window.checkAuth = checkAuth;
 window.authFetch = authFetch;
 window.loginUser = loginUser;
 window.logoutUser = logoutUser;
+window.setSupabaseClientSession = setSupabaseClientSession;

@@ -3,6 +3,7 @@ import express from 'express';
 import rateLimit from 'express-rate-limit';
 import {
   getOverviewStats,
+  computeOverviewFromStudents,
   searchStudents,
   getStudentById,
   loadAllStudents,
@@ -28,9 +29,27 @@ import {
 import { testSendBot, getBotQuota } from '../services/notificationService.js';
 import { checkAndSendAlerts } from '../services/schedulerService.js';
 import { getLiveScanFeed } from '../services/scanService.js';
-import { getPublicSupabaseConfig, isSupabaseConfigured } from '../services/supabaseClient.js';
+import {
+  getPublicSupabaseConfig,
+  isSupabaseConfigured,
+  createAnonSupabaseClient
+} from '../services/supabaseClient.js';
+import {
+  getTeacherProfileByAuthUser,
+  getWhitelistEntry,
+  markTeacherRegistered,
+  setMyClassrooms,
+  listAllTeacherAccounts,
+  addTeacherWhitelist,
+  updateTeacherAccount,
+  deleteTeacherAccount,
+  isClassroomAllowedForProfile,
+  filterRecordsByProfileClassrooms
+} from '../services/userProfileService.js';
 import {
   requireAuth,
+  requireAdmin,
+  requireOnboarded,
   verifySupabaseToken,
   setSessionCookie,
   clearSessionCookie
@@ -148,14 +167,241 @@ router.post('/auth/session', authSessionLimiter, async (req, res) => {
     });
   }
 
+  const profile = await getTeacherProfileByAuthUser(result.user);
+  if (!profile) {
+    return res.status(403).json({
+      success: false,
+      message: 'บัญชีนี้ยังไม่ได้รับสิทธิ์เข้าใช้งาน กรุณาติดต่อผู้ดูแลระบบ'
+    });
+  }
+  if (profile.status === 'suspended') {
+    return res.status(403).json({
+      success: false,
+      message: 'บัญชีนี้ถูกระงับการใช้งานชั่วคราว'
+    });
+  }
+
   setSessionCookie(req, res, accessToken);
   return res.json({
     success: true,
     user: {
       id: result.user.id,
       email: result.user.email || ''
-    }
+    },
+    profile
   });
+});
+
+/**
+ * ลงทะเบียนบัญชีอาจารย์ใหม่ (ตรวจสอบ Whitelist ก่อนส่ง OTP ทางอีเมล)
+ */
+router.post('/auth/register', authSessionLimiter, async (req, res) => {
+  if (!isSupabaseConfigured()) {
+    return res.status(503).json({ success: false, message: 'ระบบยืนยันตัวตนยังไม่พร้อมใช้งาน' });
+  }
+
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const password = String(req.body?.password || '');
+  const confirmPassword = String(req.body?.confirmPassword || '');
+  const fullName = String(req.body?.fullName || '').trim();
+
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ success: false, message: 'กรุณากรอกอีเมลให้ถูกต้อง' });
+  }
+  if (password.length < 6) {
+    return res.status(400).json({ success: false, message: 'รหัสผ่านต้องมีอย่างน้อย 6 ตัวอักษร' });
+  }
+  if (password !== confirmPassword) {
+    return res.status(400).json({ success: false, message: 'รหัสผ่านและยืนยันรหัสผ่านไม่ตรงกัน' });
+  }
+
+  try {
+    const whitelist = await getWhitelistEntry(email);
+    if (!whitelist) {
+      return res.status(403).json({
+        success: false,
+        message: 'ไม่พบอีเมลนี้ในรายชื่ออาจารย์ที่ได้รับอนุญาต กรุณาติดต่อผู้ดูแลระบบ'
+      });
+    }
+    if (whitelist.status === 'suspended') {
+      return res.status(403).json({ success: false, message: 'อีเมลนี้ถูกระงับสิทธิ์การใช้งาน' });
+    }
+    if (whitelist.userId && whitelist.status === 'active') {
+      return res.status(409).json({
+        success: false,
+        message: 'อีเมลนี้ลงทะเบียนเรียบร้อยแล้ว กรุณากลับไปหน้าเข้าสู่ระบบ'
+      });
+    }
+
+    const anonClient = createAnonSupabaseClient();
+    if (!anonClient) {
+      return res.status(503).json({ success: false, message: 'ระบบยืนยันตัวตนยังไม่พร้อมใช้งาน' });
+    }
+
+    const { data, error } = await anonClient.auth.signUp({
+      email,
+      password,
+      options: {
+        data: fullName ? { full_name: fullName } : undefined
+      }
+    });
+
+    if (error) {
+      if (/already registered/i.test(error.message)) {
+        const resendRes = await anonClient.auth.resend({ type: 'signup', email });
+        if (resendRes.error) {
+          return res.status(400).json({
+            success: false,
+            message: 'ไม่สามารถส่งรหัส OTP ได้ (อาจส่งถี่เกินไป กรุณารอสักครู่)'
+          });
+        }
+        return res.json({
+          success: true,
+          otpRequired: true,
+          expiresInSeconds: 300,
+          message: 'ส่งรหัส OTP ใหม่ไปยังอีเมลของคุณแล้ว (มีอายุ 5 นาที)'
+        });
+      }
+      return res.status(400).json({
+        success: false,
+        message: sanitizeErrorMessage(error, 'ไม่สามารถลงทะเบียนได้')
+      });
+    }
+
+    // Supabase returns empty identities if unconfirmed user already existed
+    if (data?.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+      const resendRes = await anonClient.auth.resend({ type: 'signup', email });
+      if (resendRes.error) {
+        return res.status(400).json({
+          success: false,
+          message: 'บัญชีนี้อาจลงทะเบียนแล้ว หรือส่งรหัส OTP ถี่เกินไป กรุณาลองเข้าสู่ระบบหรือรอสักครู่'
+        });
+      }
+    }
+
+    if (data?.session?.access_token) {
+      await markTeacherRegistered(email, data.user?.id, fullName);
+      setSessionCookie(req, res, data.session.access_token);
+      return res.json({
+        success: true,
+        otpRequired: false,
+        session: {
+          access_token: data.session.access_token,
+          refresh_token: data.session.refresh_token || ''
+        },
+        message: 'ลงทะเบียนสำเร็จ'
+      });
+    }
+
+    return res.json({
+      success: true,
+      otpRequired: true,
+      expiresInSeconds: 300,
+      message: 'ส่งรหัส OTP ไปยังอีเมลของคุณแล้ว กรุณากรอกภายใน 5 นาที'
+    });
+  } catch (error) {
+    console.error('[API /auth/register] Error:', error.message);
+    return res.status(500).json({
+      success: false,
+      message: sanitizeErrorMessage(error, 'เกิดข้อผิดพลาดในการลงทะเบียน')
+    });
+  }
+});
+
+/**
+ * ยืนยันรหัส OTP ทางอีเมลหลังลงทะเบียน (อายุ 5 นาทีตามการตั้งค่า Supabase)
+ */
+router.post('/auth/verify-otp', authSessionLimiter, async (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const token = String(req.body?.token || '').trim();
+  const fullName = String(req.body?.fullName || '').trim();
+
+  if (!email || !/^\d{6,8}$/.test(token)) {
+    return res.status(400).json({ success: false, message: 'กรุณากรอกรหัส OTP 6 หลักให้ถูกต้อง' });
+  }
+
+  try {
+    const whitelist = await getWhitelistEntry(email);
+    if (!whitelist || whitelist.status === 'suspended') {
+      return res.status(403).json({ success: false, message: 'อีเมลนี้ไม่ได้รับอนุญาตให้ใช้งาน' });
+    }
+
+    const anonClient = createAnonSupabaseClient();
+    if (!anonClient) {
+      return res.status(503).json({ success: false, message: 'ระบบยืนยันตัวตนยังไม่พร้อมใช้งาน' });
+    }
+
+    const { data, error } = await anonClient.auth.verifyOtp({
+      email,
+      token,
+      type: 'signup'
+    });
+
+    if (error || !data?.session?.access_token) {
+      return res.status(400).json({
+        success: false,
+        message: 'รหัส OTP ไม่ถูกต้องหรือหมดอายุแล้ว (เกิน 5 นาที) กรุณาขอรหัสใหม่'
+      });
+    }
+
+    const updatedProfile = await markTeacherRegistered(email, data.user?.id, fullName);
+    setSessionCookie(req, res, data.session.access_token);
+
+    return res.json({
+      success: true,
+      message: 'ยืนยันตัวตนสำเร็จ',
+      session: {
+        access_token: data.session.access_token,
+        refresh_token: data.session.refresh_token || ''
+      },
+      profile: updatedProfile
+    });
+  } catch (error) {
+    console.error('[API /auth/verify-otp] Error:', error.message);
+    return res.status(500).json({ success: false, message: 'ไม่สามารถยืนยันรหัส OTP ได้' });
+  }
+});
+
+/**
+ * ส่งรหัส OTP ยืนยันการสมัครใหม่อีกครั้ง
+ */
+router.post('/auth/resend-otp', authSessionLimiter, async (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ success: false, message: 'กรุณากรอกอีเมลให้ถูกต้อง' });
+  }
+
+  try {
+    const whitelist = await getWhitelistEntry(email);
+    if (!whitelist || whitelist.status === 'suspended') {
+      return res.status(403).json({ success: false, message: 'อีเมลนี้ไม่ได้รับอนุญาตให้ลงทะเบียน' });
+    }
+    if (whitelist.userId && whitelist.status === 'active') {
+      return res.status(409).json({ success: false, message: 'อีเมลนี้ยืนยันตัวตนแล้ว' });
+    }
+
+    const anonClient = createAnonSupabaseClient();
+    if (!anonClient) {
+      return res.status(503).json({ success: false, message: 'ระบบยืนยันตัวตนยังไม่พร้อมใช้งาน' });
+    }
+
+    const { error } = await anonClient.auth.resend({ type: 'signup', email });
+    if (error) {
+      return res.status(400).json({
+        success: false,
+        message: 'ไม่สามารถส่งรหัส OTP ใหม่ได้ กรุณารอสักครู่แล้วลองอีกครั้ง'
+      });
+    }
+
+    return res.json({
+      success: true,
+      expiresInSeconds: 300,
+      message: 'ส่งรหัส OTP ใหม่ไปยังอีเมลของคุณแล้ว (มีอายุ 5 นาที)'
+    });
+  } catch (error) {
+    console.error('[API /auth/resend-otp] Error:', error.message);
+    return res.status(500).json({ success: false, message: 'เกิดข้อผิดพลาดในการส่งรหัส OTP' });
+  }
 });
 
 /**
@@ -212,26 +458,76 @@ router.get('/cron', async (req, res) => {
 router.use(requireAuth);
 
 /**
- * สถิติภาพรวม
+ * ดึงข้อมูลโปรไฟล์และสิทธิ์ของบัญชีที่กำลังเข้าสู่ระบบ
  */
-router.get('/overview', async (req, res) => {
+router.get('/me', (req, res) => {
+  return res.json({
+    success: true,
+    data: req.profile
+  });
+});
+
+/**
+ * ดึงรายชื่อห้องเรียนทั้งหมดสำหรับหน้าเลือกห้องที่ปรึกษา (Onboarding)
+ */
+router.get('/me/classroom-options', async (req, res) => {
   try {
-    const stats = await getOverviewStats();
-    res.json({ success: true, data: stats });
+    const list = await getAllClassroomsList();
+    return res.json({ success: true, data: list });
   } catch (error) {
-    console.error('[API /overview] Error:', error.message);
-    res.status(500).json({ success: false, message: 'ไม่สามารถโหลดสถิติภาพรวมได้' });
+    console.error('[API /me/classroom-options] Error:', error.message);
+    return res.status(500).json({ success: false, message: 'ไม่สามารถโหลดรายชื่อห้องเรียนได้' });
   }
 });
 
 /**
- * ค้นหาและกรองรายชื่อนักเรียน
+ * บันทึกห้องที่ปรึกษาของบัญชีครูใหม่ (เลือกได้ครั้งเดียว ล็อกหลังจากยืนยัน)
  */
-router.get('/students', async (req, res) => {
+router.post('/me/classrooms', async (req, res) => {
+  try {
+    const classrooms = req.body?.classrooms;
+    const updated = await setMyClassrooms(req.profile, classrooms);
+    return res.json({
+      success: true,
+      message: 'บันทึกห้องที่ปรึกษาเรียบร้อยแล้ว',
+      data: updated
+    });
+  } catch (error) {
+    return res.status(400).json({
+      success: false,
+      message: sanitizeErrorMessage(error, 'ไม่สามารถบันทึกห้องที่ปรึกษาได้')
+    });
+  }
+});
+
+/**
+ * สถิติภาพรวม (Admin เห็นทั้งหมด / Teacher เห็นเฉพาะห้องที่ปรึกษา)
+ */
+router.get('/overview', requireOnboarded, async (req, res) => {
+  try {
+    if (req.profile.role === 'admin') {
+      const stats = await getOverviewStats();
+      return res.json({ success: true, data: stats });
+    }
+    const allStudents = await loadAllStudents();
+    const scopedStudents = filterRecordsByProfileClassrooms(allStudents, req.profile);
+    const stats = computeOverviewFromStudents(scopedStudents);
+    return res.json({ success: true, data: stats });
+  } catch (error) {
+    console.error('[API /overview] Error:', error.message);
+    return res.status(500).json({ success: false, message: 'ไม่สามารถโหลดสถิติภาพรวมได้' });
+  }
+});
+
+/**
+ * ค้นหาและกรองรายชื่อนักเรียน (Scoped ตามสิทธิ์ห้องเรียน)
+ */
+router.get('/students', requireOnboarded, async (req, res) => {
   try {
     const { search = '', grade = '', class: classroom = '', status = '', page = 1, limit = 50 } = req.query;
 
     let students = await searchStudents(search, grade, classroom);
+    students = filterRecordsByProfileClassrooms(students, req.profile);
 
     if (status) {
       students = students.filter(s => s.status === status);
@@ -243,7 +539,7 @@ router.get('/students', async (req, res) => {
     const startIndex = (pageNum - 1) * limitNum;
     const paginated = students.slice(startIndex, startIndex + limitNum);
 
-    res.json({
+    return res.json({
       success: true,
       total,
       page: pageNum,
@@ -252,17 +548,17 @@ router.get('/students', async (req, res) => {
     });
   } catch (error) {
     console.error('[API /students] Error:', error.message);
-    res.status(500).json({ success: false, message: 'ไม่สามารถโหลดข้อมูลนักเรียนได้' });
+    return res.status(500).json({ success: false, message: 'ไม่สามารถโหลดข้อมูลนักเรียนได้' });
   }
 });
 
 /**
- * ดึงข้อมูลนักเรียนรายบุคคลตามรหัสนักเรียน
+ * ดึงข้อมูลนักเรียนรายบุคคลตามรหัสนักเรียน (Scoped ตามสิทธิ์ห้องเรียน)
  */
-router.get('/students/:id', async (req, res) => {
+router.get('/students/:id', requireOnboarded, async (req, res) => {
   try {
     const student = await getStudentById(req.params.id);
-    if (!student) {
+    if (!student || !isClassroomAllowedForProfile(student.classroom, req.profile)) {
       return res.status(404).json({ success: false, message: 'ไม่พบข้อมูลนักเรียนรหัสนี้' });
     }
     return res.json({ success: true, data: student });
@@ -273,14 +569,16 @@ router.get('/students/:id', async (req, res) => {
 });
 
 /**
- * ดึงรายชื่อคนไม่มาเข้าแถวประจำวัน
+ * ดึงรายชื่อคนไม่มาเข้าแถวประจำวัน (Scoped ตามสิทธิ์ห้องเรียน)
  */
-router.get('/absent', async (req, res) => {
+router.get('/absent', requireOnboarded, async (req, res) => {
   try {
     const { class: classroom, search = '' } = req.query;
     const report = await getAbsentReport();
 
-    let students = report.students || [];
+    let students = filterRecordsByProfileClassrooms(report.students || [], req.profile);
+    const scopedTotalAbsent = students.length;
+    const scopedClassrooms = [...new Set(students.map(s => s.classroom).filter(Boolean))].sort();
 
     if (classroom) {
       students = students.filter(s => s.classroom === classroom);
@@ -295,24 +593,24 @@ router.get('/absent', async (req, res) => {
       );
     }
 
-    res.json({
+    return res.json({
       success: true,
       date: report.date,
-      totalAbsent: report.totalAbsent,
+      totalAbsent: req.profile.role === 'admin' ? report.totalAbsent : scopedTotalAbsent,
       filteredCount: students.length,
-      classrooms: Object.keys(report.byClassroom || {}),
+      classrooms: req.profile.role === 'admin' ? Object.keys(report.byClassroom || {}) : scopedClassrooms,
       data: students
     });
   } catch (error) {
     console.error('[API /absent] Error:', error.message);
-    res.status(500).json({ success: false, message: 'ไม่สามารถโหลดรายชื่อคนขาดแถวได้' });
+    return res.status(500).json({ success: false, message: 'ไม่สามารถโหลดรายชื่อคนขาดแถวได้' });
   }
 });
 
 /**
- * รีเฟรชข้อมูล (บังคับโหลดใหม่จากแหล่งข้อมูล)
+ * รีเฟรชข้อมูล (บังคับโหลดใหม่จากแหล่งข้อมูล - เฉพาะ Admin)
  */
-router.post('/refresh', strictActionLimiter, async (req, res) => {
+router.post('/refresh', requireAdmin, strictActionLimiter, async (req, res) => {
   try {
     await Promise.all([
       loadAllStudents(true),
@@ -327,15 +625,15 @@ router.post('/refresh', strictActionLimiter, async (req, res) => {
 });
 
 /**
- * ดึงรายการสแกนเข้าแถวสดแบบเรียลไทม์ (Live Scan Feed)
- * (ตัด teacherId/UID ของครูออกจาก response)
+ * ดึงรายการสแกนเข้าแถวสดแบบเรียลไทม์ (Live Scan Feed - Scoped ตามสิทธิ์ห้องเรียน)
  */
-router.get('/scans/live', async (req, res) => {
+router.get('/scans/live', requireOnboarded, async (req, res) => {
   try {
     const { search = '', class: classroom = '', teacher = '', limit = 100 } = req.query;
     const feed = await getLiveScanFeed(false);
 
-    let filtered = feed.scans || [];
+    let filtered = filterRecordsByProfileClassrooms(feed.scans || [], req.profile);
+    const scopedTotalScanned = filtered.length;
 
     if (classroom) {
       filtered = filtered.filter(s => s.classroom === classroom);
@@ -357,29 +655,44 @@ router.get('/scans/live', async (req, res) => {
 
     const limitNum = Math.max(1, Math.min(500, parseInt(limit, 10) || 100));
     const items = filtered.slice(0, limitNum).map(sanitizeScanRecord);
-    const safeTeacherStats = (feed.teacherStats || []).map(sanitizeTeacherStat);
+    const safeTeacherStats = req.profile.role === 'admin'
+      ? (feed.teacherStats || []).map(sanitizeTeacherStat)
+      : [];
 
-    res.json({
+    const scopedClassroomStats = {};
+    if (req.profile.role === 'admin') {
+      Object.assign(scopedClassroomStats, feed.classroomStats || {});
+    } else {
+      for (const [room, count] of Object.entries(feed.classroomStats || {})) {
+        if (isClassroomAllowedForProfile(room, req.profile)) {
+          scopedClassroomStats[room] = count;
+        }
+      }
+    }
+
+    const latestScoped = filtered[0] || null;
+
+    return res.json({
       success: true,
       date: feed.date,
-      totalScanned: feed.totalScanned,
+      totalScanned: req.profile.role === 'admin' ? feed.totalScanned : scopedTotalScanned,
       filteredCount: filtered.length,
-      latestTime: feed.latestTime,
-      latestStudent: feed.latestStudent,
+      latestTime: req.profile.role === 'admin' ? feed.latestTime : (latestScoped?.time || ''),
+      latestStudent: req.profile.role === 'admin' ? feed.latestStudent : (latestScoped?.studentName || ''),
       teacherStats: safeTeacherStats,
-      classroomStats: feed.classroomStats,
+      classroomStats: scopedClassroomStats,
       data: items
     });
   } catch (error) {
     console.error('[API /scans/live] Error:', error.message);
-    res.status(500).json({ success: false, message: 'ไม่สามารถโหลดรายการสแกนสดได้' });
+    return res.status(500).json({ success: false, message: 'ไม่สามารถโหลดรายการสแกนสดได้' });
   }
 });
 
 /**
- * บังคับรีเฟรชข้อมูลการสแกนสด
+ * บังคับรีเฟรชข้อมูลการสแกนสด (เฉพาะ Admin)
  */
-router.post('/scans/refresh', strictActionLimiter, async (req, res) => {
+router.post('/scans/refresh', requireAdmin, strictActionLimiter, async (req, res) => {
   try {
     const feed = await getLiveScanFeed(true);
     res.json({
@@ -395,26 +708,61 @@ router.post('/scans/refresh', strictActionLimiter, async (req, res) => {
 });
 
 /**
- * ดึงรายชื่อกลุ่มเรียน/ห้องเรียนทั้งหมด
+ * ดึงรายชื่อกลุ่มเรียน/ห้องเรียน (Admin ได้ทั้งหมด / Teacher ได้เฉพาะห้องที่ปรึกษา)
  */
-router.get('/classrooms', async (req, res) => {
+router.get('/classrooms', requireOnboarded, async (req, res) => {
   try {
-    const list = await getAllClassroomsList();
-    res.json({ success: true, data: list });
+    if (req.profile.role === 'admin') {
+      const list = await getAllClassroomsList();
+      return res.json({ success: true, data: list });
+    }
+    return res.json({ success: true, data: req.profile.assignedClassrooms || [] });
   } catch (error) {
     console.error('[API /classrooms] Error:', error.message);
-    res.status(500).json({ success: false, message: 'ไม่สามารถโหลดรายชื่อห้องเรียนได้' });
+    return res.status(500).json({ success: false, message: 'ไม่สามารถโหลดรายชื่อห้องเรียนได้' });
   }
 });
 
+async function assertBotIdsAllowed(botIds, profile) {
+  if (profile.role === 'admin') return;
+  const data = await getBotData();
+  const botMap = new Map((data.bots || []).map(b => [b.id, b]));
+  for (const id of botIds) {
+    const bot = botMap.get(id);
+    if (!bot || !isClassroomAllowedForProfile(bot.classroom, profile)) {
+      const err = new Error('คุณไม่มีสิทธิ์จัดการบอตของห้องอื่น');
+      err.status = 403;
+      throw err;
+    }
+  }
+}
+
+async function assertBotAccess(botId, profile) {
+  const bot = await getBotById(botId);
+  if (!bot) return null;
+  if (!isClassroomAllowedForProfile(bot.classroom, profile)) {
+    const err = new Error('คุณไม่มีสิทธิ์เข้าถึงบอตของห้องอื่น');
+    err.status = 403;
+    throw err;
+  }
+  return bot;
+}
+
 /**
- * ดึงรายการบอตและการตั้งค่าแจ้งเตือนทั้งหมด
+ * ดึงรายการบอตและการตั้งค่าแจ้งเตือน (Scoped ตามสิทธิ์ห้องเรียน)
  */
-router.get('/bots', async (req, res) => {
+router.get('/bots', requireOnboarded, async (req, res) => {
   try {
     const data = await getBotData();
-    const sanitizedBots = (data.bots || []).map(sanitizeBotForClient);
-    res.json({ success: true, data: { ...data, bots: sanitizedBots } });
+    const scopedBots = filterRecordsByProfileClassrooms(data.bots || [], req.profile);
+    const sanitizedBots = scopedBots.map(sanitizeBotForClient);
+    res.json({
+      success: true,
+      data: {
+        knownGroups: req.profile.role === 'admin' ? (data.knownGroups || []) : [],
+        bots: sanitizedBots
+      }
+    });
   } catch (error) {
     console.error('[API /bots] Error:', error.message);
     res.status(500).json({ success: false, message: 'ไม่สามารถโหลดข้อมูลบอตได้' });
@@ -430,6 +778,10 @@ const handleBulkUpdate = async (req, res) => {
     if (!botIds || !Array.isArray(botIds) || botIds.length === 0) {
       return res.status(400).json({ success: false, message: 'กรุณาเลือกบอตอย่างน้อย 1 ตัว' });
     }
+    await assertBotIdsAllowed(botIds, req.profile);
+    if (updates?.classroom && !isClassroomAllowedForProfile(updates.classroom, req.profile)) {
+      return res.status(403).json({ success: false, message: 'คุณไม่มีสิทธิ์เปลี่ยนห้องของบอตเป็นห้องอื่น' });
+    }
     const updated = await bulkUpdateBots(botIds, updates || {});
     return res.json({
       success: true,
@@ -437,25 +789,26 @@ const handleBulkUpdate = async (req, res) => {
       data: updated.map(sanitizeBotForClient)
     });
   } catch (error) {
-    return res.status(400).json({
+    return res.status(error.status || 400).json({
       success: false,
       message: sanitizeErrorMessage(error, 'ไม่สามารถอัปเดตบอตแบบกลุ่มได้')
     });
   }
 };
 
-router.post('/bots/bulk', handleBulkUpdate);
-router.put('/bots/bulk', handleBulkUpdate);
+router.post('/bots/bulk', requireOnboarded, handleBulkUpdate);
+router.put('/bots/bulk', requireOnboarded, handleBulkUpdate);
 
 /**
  * ลบบอตหลายตัวพร้อมกัน (Bulk Delete) - ต้องลงทะเบียนก่อน /bots/:id
  */
-router.delete('/bots/bulk', async (req, res) => {
+router.delete('/bots/bulk', requireOnboarded, async (req, res) => {
   try {
     const { botIds } = req.body || {};
     if (!botIds || !Array.isArray(botIds) || botIds.length === 0) {
       return res.status(400).json({ success: false, message: 'กรุณาเลือกบอตที่ต้องการลบ' });
     }
+    await assertBotIdsAllowed(botIds, req.profile);
     const result = await bulkDeleteBots(botIds);
     return res.json({
       success: true,
@@ -463,7 +816,7 @@ router.delete('/bots/bulk', async (req, res) => {
       data: result
     });
   } catch (error) {
-    return res.status(400).json({
+    return res.status(error.status || 400).json({
       success: false,
       message: sanitizeErrorMessage(error, 'ไม่สามารถลบบอตแบบกลุ่มได้')
     });
@@ -471,9 +824,9 @@ router.delete('/bots/bulk', async (req, res) => {
 });
 
 /**
- * ตรวจสอบและยิงข้อความตามเวลาปัจจุบันทันที - ต้องลงทะเบียนก่อน /bots/:id
+ * ตรวจสอบและยิงข้อความตามเวลาปัจจุบันทันที (เฉพาะ Admin)
  */
-router.post('/bots/check-now', strictActionLimiter, async (req, res) => {
+router.post('/bots/check-now', requireAdmin, strictActionLimiter, async (req, res) => {
   try {
     const results = await checkAndSendAlerts(true);
     res.json({
@@ -492,12 +845,15 @@ router.post('/bots/check-now', strictActionLimiter, async (req, res) => {
 /**
  * ดึงข้อมูลบอตรายตัวตาม ID
  */
-router.get('/bots/:id', async (req, res) => {
+router.get('/bots/:id', requireOnboarded, async (req, res) => {
   try {
-    const bot = await getBotById(req.params.id);
+    const bot = await assertBotAccess(req.params.id, req.profile);
     if (!bot) return res.status(404).json({ success: false, message: 'ไม่พบบอต' });
     return res.json({ success: true, data: sanitizeBotForClient(bot) });
   } catch (error) {
+    if (error.status === 403) {
+      return res.status(403).json({ success: false, message: error.message });
+    }
     console.error('[API /bots/:id] Error:', error.message);
     return res.status(500).json({ success: false, message: 'ไม่สามารถดึงข้อมูลบอตได้' });
   }
@@ -506,12 +862,14 @@ router.get('/bots/:id', async (req, res) => {
 /**
  * ตรวจสอบโควตาข้อความ LINE ของบอต
  */
-router.get('/bots/:id/quota', async (req, res) => {
+router.get('/bots/:id/quota', requireOnboarded, async (req, res) => {
   try {
+    const bot = await assertBotAccess(req.params.id, req.profile);
+    if (!bot) return res.status(404).json({ success: false, message: 'ไม่พบบอต' });
     const info = await getBotQuota(req.params.id);
-    res.json({ success: true, data: info });
+    return res.json({ success: true, data: info });
   } catch (error) {
-    res.status(400).json({
+    return res.status(error.status || 400).json({
       success: false,
       message: sanitizeErrorMessage(error, 'ไม่สามารถตรวจสอบโควตาบอตได้')
     });
@@ -519,61 +877,81 @@ router.get('/bots/:id/quota', async (req, res) => {
 });
 
 /**
- * เพิ่มหรืออัปเดตการตั้งค่าบอต
+ * เพิ่มหรืออัปเดตการตั้งค่าบอต (Scoped ตามสิทธิ์ห้องเรียน)
  */
-router.post('/bots', async (req, res) => {
+router.post('/bots', requireOnboarded, async (req, res) => {
   try {
-    const bot = req.body || {};
+    const bot = { ...(req.body || {}) };
     if (!bot.name || !bot.targetGroupId) {
       return res.status(400).json({ success: false, message: 'กรุณากรอกชื่อบอตและ Group ID ให้ครบถ้วน' });
+    }
+    if (bot.id) {
+      await assertBotAccess(bot.id, req.profile);
+    }
+    if (req.profile.role !== 'admin') {
+      const requestedRoom = (bot.classroom || '').trim();
+      const targetRoom = requestedRoom || req.profile.assignedClassrooms[0];
+      if (!isClassroomAllowedForProfile(targetRoom, req.profile)) {
+        return res.status(403).json({
+          success: false,
+          message: 'คุณไม่มีสิทธิ์สร้างหรือแก้ไขบอตของห้องอื่น'
+        });
+      }
+      bot.classroom = targetRoom;
     }
     const saved = await upsertBot(bot);
     return res.json({ success: true, data: sanitizeBotForClient(saved) });
   } catch (error) {
     const msg = sanitizeErrorMessage(error, 'ไม่สามารถบันทึกการตั้งค่าบอตได้');
-    const statusCode = /system-reserved|Invalid bot ID/i.test(msg) ? 400 : 500;
+    const statusCode = error.status || (/system-reserved|Invalid bot ID/i.test(msg) ? 400 : 500);
     return res.status(statusCode).json({ success: false, message: msg });
   }
 });
 
 /**
- * ลบบอต
+ * ลบบอต (Scoped ตามสิทธิ์ห้องเรียน)
  */
-router.delete('/bots/:id', async (req, res) => {
+router.delete('/bots/:id', requireOnboarded, async (req, res) => {
   try {
+    const bot = await assertBotAccess(req.params.id, req.profile);
+    if (!bot) return res.status(404).json({ success: false, message: 'ไม่พบบอตที่ต้องการลบ' });
     const ok = await deleteBot(req.params.id);
     return res.json({ success: ok, message: ok ? 'ลบบอตสำเร็จ' : 'ไม่พบบอตที่ต้องการลบ' });
   } catch (error) {
     const msg = sanitizeErrorMessage(error, 'ไม่สามารถลบบอตได้');
-    const statusCode = /system-reserved|Invalid bot ID/i.test(msg) ? 400 : 500;
+    const statusCode = error.status || (/system-reserved|Invalid bot ID/i.test(msg) ? 400 : 500);
     return res.status(statusCode).json({ success: false, message: msg });
   }
 });
 
 /**
- * สลับสถานะ เปิด/ปิด บอต
+ * สลับสถานะ เปิด/ปิด บอต (Scoped ตามสิทธิ์ห้องเรียน)
  */
-router.post('/bots/:id/toggle', async (req, res) => {
+router.post('/bots/:id/toggle', requireOnboarded, async (req, res) => {
   try {
+    const existing = await assertBotAccess(req.params.id, req.profile);
+    if (!existing) return res.status(404).json({ success: false, message: 'ไม่พบบอต' });
     const bot = await toggleBot(req.params.id);
     if (!bot) return res.status(404).json({ success: false, message: 'ไม่พบบอต' });
     return res.json({ success: true, data: sanitizeBotForClient(bot) });
   } catch (error) {
     const msg = sanitizeErrorMessage(error, 'ไม่สามารถสลับสถานะบอตได้');
-    const statusCode = /system-reserved|Invalid bot ID|ไม่พบบอต/i.test(msg) ? 400 : 500;
+    const statusCode = error.status || (/system-reserved|Invalid bot ID|ไม่พบบอต/i.test(msg) ? 400 : 500);
     return res.status(statusCode).json({ success: false, message: msg });
   }
 });
 
 /**
- * ทดสอบส่งข้อความแจ้งเตือนเข้ากลุ่ม LINE ทันที
+ * ทดสอบส่งข้อความแจ้งเตือนเข้ากลุ่ม LINE ทันที (Scoped ตามสิทธิ์ห้องเรียน)
  */
-router.post('/bots/:id/test', strictActionLimiter, async (req, res) => {
+router.post('/bots/:id/test', requireOnboarded, strictActionLimiter, async (req, res) => {
   try {
+    const bot = await assertBotAccess(req.params.id, req.profile);
+    if (!bot) return res.status(404).json({ success: false, message: 'ไม่พบบอต' });
     const result = await testSendBot(req.params.id);
-    res.json({ success: true, message: result.message });
+    return res.json({ success: true, message: result.message });
   } catch (error) {
-    res.status(400).json({
+    return res.status(error.status || 400).json({
       success: false,
       message: sanitizeErrorMessage(error, 'ไม่สามารถส่งข้อความทดสอบได้')
     });
@@ -581,9 +959,9 @@ router.post('/bots/:id/test', strictActionLimiter, async (req, res) => {
 });
 
 /**
- * ดึงรายการวันหยุดทั้งหมด และตรวจสอบสถานะวันหยุดของวันนี้
+ * ดึงรายการวันหยุดทั้งหมด และตรวจสอบสถานะวันหยุดของวันนี้ (เฉพาะ Admin)
  */
-router.get('/holidays', async (req, res) => {
+router.get('/holidays', requireAdmin, async (req, res) => {
   try {
     const holidays = await getAllHolidays();
     const todayStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok' }).format(new Date());
@@ -603,9 +981,9 @@ router.get('/holidays', async (req, res) => {
 });
 
 /**
- * เพิ่มหรืออัปเดตวันหยุด
+ * เพิ่มหรืออัปเดตวันหยุด (เฉพาะ Admin)
  */
-router.post('/holidays', async (req, res) => {
+router.post('/holidays', requireAdmin, async (req, res) => {
   try {
     const { date, name, type } = req.body || {};
     if (!date || !name) {
@@ -622,9 +1000,9 @@ router.post('/holidays', async (req, res) => {
 });
 
 /**
- * รีเซ็ตวันหยุดเป็นวันหยุดราชการมาตรฐาน
+ * รีเซ็ตวันหยุดเป็นวันหยุดราชการมาตรฐาน (เฉพาะ Admin)
  */
-router.post('/holidays/reset', async (req, res) => {
+router.post('/holidays/reset', requireAdmin, async (req, res) => {
   try {
     const holidays = await resetToOfficialHolidays();
     res.json({ success: true, message: 'รีเซ็ตวันหยุดราชการมาตรฐานเรียบร้อยแล้ว', data: holidays });
@@ -635,9 +1013,9 @@ router.post('/holidays/reset', async (req, res) => {
 });
 
 /**
- * ลบวันหยุดตามวันที่ (YYYY-MM-DD)
+ * ลบวันหยุดตามวันที่ (YYYY-MM-DD - เฉพาะ Admin)
  */
-router.delete('/holidays/:date', async (req, res) => {
+router.delete('/holidays/:date', requireAdmin, async (req, res) => {
   try {
     const { date } = req.params;
     const result = await deleteHoliday(date);
@@ -646,6 +1024,69 @@ router.delete('/holidays/:date', async (req, res) => {
     res.status(400).json({
       success: false,
       message: sanitizeErrorMessage(error, 'ไม่สามารถลบวันหยุดได้')
+    });
+  }
+});
+
+// ============================================================================
+// Admin User Management Routes (Whitelist & Classroom Role Assignment)
+// ============================================================================
+
+router.get('/admin/users', requireAdmin, async (req, res) => {
+  try {
+    const users = await listAllTeacherAccounts();
+    return res.json({ success: true, data: users });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: sanitizeErrorMessage(error, 'ไม่สามารถโหลดรายชื่อผู้ใช้งานได้')
+    });
+  }
+});
+
+router.post('/admin/users', requireAdmin, async (req, res) => {
+  try {
+    const { emails, role = 'teacher', fullName = '' } = req.body || {};
+    const added = await addTeacherWhitelist({ emails, role, fullName });
+    return res.json({
+      success: true,
+      message: `เพิ่มอีเมลที่ได้รับอนุญาตสำเร็จ ${added.length} รายการ`,
+      data: added
+    });
+  } catch (error) {
+    return res.status(400).json({
+      success: false,
+      message: sanitizeErrorMessage(error, 'ไม่สามารถเพิ่มผู้ใช้งานได้')
+    });
+  }
+});
+
+router.put('/admin/users/:email', requireAdmin, async (req, res) => {
+  try {
+    const targetEmail = decodeURIComponent(req.params.email || '');
+    const updated = await updateTeacherAccount(targetEmail, req.body || {});
+    return res.json({
+      success: true,
+      message: 'อัปเดตข้อมูลผู้ใช้งานสำเร็จ',
+      data: updated
+    });
+  } catch (error) {
+    return res.status(400).json({
+      success: false,
+      message: sanitizeErrorMessage(error, 'ไม่สามารถอัปเดตข้อมูลผู้ใช้งานได้')
+    });
+  }
+});
+
+router.delete('/admin/users/:email', requireAdmin, async (req, res) => {
+  try {
+    const targetEmail = decodeURIComponent(req.params.email || '');
+    await deleteTeacherAccount(targetEmail, req.profile.email);
+    return res.json({ success: true, message: 'ลบบัญชีผู้ใช้งานสำเร็จ' });
+  } catch (error) {
+    return res.status(400).json({
+      success: false,
+      message: sanitizeErrorMessage(error, 'ไม่สามารถลบผู้ใช้งานได้')
     });
   }
 });
