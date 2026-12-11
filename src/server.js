@@ -20,10 +20,13 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PROJECT_ROOT = path.resolve(__dirname, '../');
 const DIST_PUBLIC_DIR = path.join(PROJECT_ROOT, 'dist', 'public');
-const RAW_PUBLIC_DIR = path.join(PROJECT_ROOT, 'public');
+const CWD_DIST_PUBLIC_DIR = path.join(process.cwd(), 'dist', 'public');
+const RAW_CLIENT_DIR = path.join(PROJECT_ROOT, 'client');
 
 function getPublicDir() {
-  return fs.existsSync(DIST_PUBLIC_DIR) ? DIST_PUBLIC_DIR : RAW_PUBLIC_DIR;
+  if (fs.existsSync(DIST_PUBLIC_DIR)) return DIST_PUBLIC_DIR;
+  if (fs.existsSync(CWD_DIST_PUBLIC_DIR)) return CWD_DIST_PUBLIC_DIR;
+  return RAW_CLIENT_DIR;
 }
 
 function getAllowedOrigins() {

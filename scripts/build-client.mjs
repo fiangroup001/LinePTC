@@ -8,7 +8,7 @@ import { minify as minifyHtml } from 'html-minifier-terser';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PROJECT_ROOT = path.resolve(__dirname, '..');
-const SRC_DIR = path.join(PROJECT_ROOT, 'public');
+const SRC_DIR = path.join(PROJECT_ROOT, 'client');
 const OUT_DIR = path.join(PROJECT_ROOT, 'dist', 'public');
 
 const JS_ENTRYPOINTS = [
