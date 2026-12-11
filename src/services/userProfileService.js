@@ -211,6 +211,20 @@ export async function markTeacherRegistered(email, userId, fullName = '') {
   return mapRowToProfile(data);
 }
 
+async function buildValidClassroomMap() {
+  const validRooms = await getAllClassroomsList();
+  const map = new Map();
+  for (const r of validRooms || []) {
+    const name = typeof r === 'string' ? r.trim() : String(r?.classroom || '').trim();
+    if (!name) continue;
+    const norm = normalizeClassroomName(name);
+    if (norm && !map.has(norm)) {
+      map.set(norm, name);
+    }
+  }
+  return map;
+}
+
 export async function setMyClassrooms(profile, rawClassrooms) {
   if (!profile || profile.role !== 'teacher') {
     throw new Error('บัญชีนี้ไม่จำเป็นต้องเลือกห้องที่ปรึกษา');
@@ -220,8 +234,7 @@ export async function setMyClassrooms(profile, rawClassrooms) {
   }
 
   const inputList = Array.isArray(rawClassrooms) ? rawClassrooms : [rawClassrooms];
-  const validRooms = await getAllClassroomsList();
-  const validNormMap = new Map(validRooms.map(r => [normalizeClassroomName(r), r]));
+  const validNormMap = await buildValidClassroomMap();
 
   const selected = [];
   const seen = new Set();
@@ -353,8 +366,7 @@ export async function updateTeacherAccount(targetEmail, { role, assignedClassroo
     updates.full_name = fullName.trim();
   }
   if (Array.isArray(assignedClassrooms)) {
-    const validRooms = await getAllClassroomsList();
-    const validNormMap = new Map(validRooms.map(r => [normalizeClassroomName(r), r]));
+    const validNormMap = await buildValidClassroomMap();
     const cleaned = [];
     const seen = new Set();
     for (const item of assignedClassrooms) {
