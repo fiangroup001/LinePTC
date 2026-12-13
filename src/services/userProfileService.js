@@ -351,11 +351,70 @@ export async function addTeacherWhitelist({ emails, role = 'teacher', fullName =
   return (data || []).map(mapRowToProfile);
 }
 
-export async function updateTeacherAccount(targetEmail, { role, assignedClassrooms, status, fullName }) {
+export async function updateTeacherAccount(targetEmail, { newEmail, newPassword, role, assignedClassrooms, status, fullName }) {
   const cleanEmail = normalizeEmail(targetEmail);
   if (!cleanEmail) throw new Error('ไม่พบอีเมลที่ระบุ');
 
+  const { data: existing, error: findErr } = await supabase
+    .from('teacher_accounts')
+    .select('*')
+    .eq('email', cleanEmail)
+    .maybeSingle();
+
+  if (findErr) {
+    console.error('[UserProfileService] findTeacherAccount error:', findErr.message);
+    throw new Error('ไม่สามารถตรวจสอบข้อมูลผู้ใช้งานได้');
+  }
+  if (!existing) {
+    throw new Error('ไม่พบบัญชีผู้ใช้งานนี้');
+  }
+
   const updates = { updated_at: new Date().toISOString() };
+
+  const cleanNewEmail = typeof newEmail === 'string' && newEmail.trim()
+    ? normalizeEmail(newEmail)
+    : cleanEmail;
+
+  if (cleanNewEmail !== cleanEmail) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanNewEmail)) {
+      throw new Error('รูปแบบอีเมลใหม่ไม่ถูกต้อง');
+    }
+    const { data: conflict } = await supabase
+      .from('teacher_accounts')
+      .select('email')
+      .eq('email', cleanNewEmail)
+      .maybeSingle();
+    if (conflict) {
+      throw new Error('อีเมลใหม่นี้มีอยู่ในระบบแล้ว');
+    }
+    updates.email = cleanNewEmail;
+  }
+
+  const cleanPassword = typeof newPassword === 'string' ? newPassword : '';
+  if (cleanPassword.length > 0 && cleanPassword.length < 6) {
+    throw new Error('รหัสผ่านใหม่ต้องมีอย่างน้อย 6 ตัวอักษร');
+  }
+
+  if (existing.user_id && supabase?.auth?.admin?.updateUserById) {
+    const authUpdates = {};
+    if (cleanNewEmail !== cleanEmail) {
+      authUpdates.email = cleanNewEmail;
+      authUpdates.email_confirm = true;
+    }
+    if (cleanPassword) {
+      authUpdates.password = cleanPassword;
+    }
+    if (Object.keys(authUpdates).length > 0) {
+      const { error: authErr } = await supabase.auth.admin.updateUserById(existing.user_id, authUpdates);
+      if (authErr) {
+        console.error('[UserProfileService] updateUserById error:', authErr.message);
+        throw new Error(`ไม่สามารถอัปเดตข้อมูลเข้าสู่ระบบได้: ${authErr.message}`);
+      }
+    }
+  } else if (cleanPassword) {
+    throw new Error('บัญชีนี้ยังไม่ได้ลงทะเบียนรหัสผ่านในระบบ กรุณาให้ผู้ใช้ลงทะเบียนผ่าน OTP ก่อน');
+  }
+
   if (role === 'admin' || role === 'teacher') {
     updates.role = role;
   }

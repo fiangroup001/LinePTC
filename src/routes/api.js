@@ -95,12 +95,12 @@ function timingSafeCompare(a, b) {
 /**
  * กรองข้อมูลที่เป็นความลับ (Channel Access Token) ก่อนส่งให้ Frontend
  */
-export function sanitizeBotForClient(bot) {
+export function sanitizeBotForClient(bot, includeToken = false) {
   if (!bot) return null;
   const token = bot.channelAccessToken || '';
   return {
     ...bot,
-    channelAccessToken: '',
+    channelAccessToken: includeToken ? token : '',
     hasCustomToken: Boolean(token)
   };
 }
@@ -759,12 +759,13 @@ async function assertBotAccess(botId, profile) {
 router.get('/bots', requireOnboarded, async (req, res) => {
   try {
     const data = await getBotData();
+    const isAdmin = req.profile?.role === 'admin';
     const scopedBots = filterRecordsByProfileClassrooms(data.bots || [], req.profile);
-    const sanitizedBots = scopedBots.map(sanitizeBotForClient);
+    const sanitizedBots = scopedBots.map(b => sanitizeBotForClient(b, isAdmin));
     res.json({
       success: true,
       data: {
-        knownGroups: req.profile.role === 'admin' ? (data.knownGroups || []) : [],
+        knownGroups: isAdmin ? (data.knownGroups || []) : [],
         bots: sanitizedBots
       }
     });
@@ -887,12 +888,16 @@ router.get('/bots/:id/quota', requireOnboarded, async (req, res) => {
 router.post('/bots', requireOnboarded, async (req, res) => {
   try {
     const bot = { ...(req.body || {}) };
-    if (!bot.name || !bot.targetGroupId) {
-      return res.status(400).json({ success: false, message: 'กรุณากรอกชื่อบอตและ Group ID ให้ครบถ้วน' });
+    if (!bot.name) {
+      return res.status(400).json({ success: false, message: 'กรุณากรอกชื่อบอตให้ครบถ้วน' });
     }
     let existingBot = null;
     if (bot.id) {
       existingBot = await assertBotAccess(bot.id, req.profile);
+    }
+    const hasExistingToken = Boolean(existingBot && existingBot.channelAccessToken);
+    if (!String(bot.channelAccessToken || '').trim() && !hasExistingToken) {
+      return res.status(400).json({ success: false, message: 'กรุณากรอก Channel Access Token' });
     }
     if (req.profile.role !== 'admin') {
       const requestedRoom = (bot.classroom || '').trim();
@@ -918,7 +923,7 @@ router.post('/bots', requireOnboarded, async (req, res) => {
       }
     }
     const saved = await upsertBot(bot);
-    return res.json({ success: true, data: sanitizeBotForClient(saved) });
+    return res.json({ success: true, data: sanitizeBotForClient(saved, req.profile?.role === 'admin') });
   } catch (error) {
     const msg = sanitizeErrorMessage(error, 'ไม่สามารถบันทึกการตั้งค่าบอตได้');
     const statusCode = error.status || (/system-reserved|Invalid bot ID/i.test(msg) ? 400 : 500);
@@ -1084,6 +1089,9 @@ router.put('/admin/users/:email', requireAdmin, async (req, res) => {
     const targetEmail = decodeURIComponent(req.params.email || '');
     const updated = await updateTeacherAccount(targetEmail, req.body || {});
     invalidateAuthCache(targetEmail);
+    if (updated?.email && updated.email !== targetEmail.trim().toLowerCase()) {
+      invalidateAuthCache(updated.email);
+    }
     return res.json({
       success: true,
       message: 'อัปเดตข้อมูลผู้ใช้งานสำเร็จ',

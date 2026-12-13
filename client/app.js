@@ -485,6 +485,10 @@ function setupEventListeners() {
       openBotModal(botId);
     } else if (action === 'delete-bot' && botId) {
       deleteBotItem(botId);
+    } else if (action === 'toggle-card-token' && botId) {
+      toggleCardTokenVisibility(botId, actionEl);
+    } else if (action === 'copy-card-token' && botId) {
+      copyCardToken(botId);
     }
   });
 
@@ -1207,6 +1211,38 @@ function buildBotCardHtml(b, isAdmin) {
       value="${safeBotId}" data-action="select-bot" data-bot-id="${safeBotId}" ${isChecked ? 'checked' : ''}>
   ` : '';
 
+  const rawToken = String(b.channelAccessToken || '').trim();
+  const maskedToken = rawToken
+    ? (rawToken.length > 14 ? `${rawToken.slice(0, 8)}••••••••${rawToken.slice(-6)}` : '••••••••••••')
+    : 'ยังไม่ได้ตั้งค่า Token';
+  const groupText = b.targetGroupId ? escapeHtml(b.targetGroupId) : 'ยังไม่ได้ระบุ Group ID';
+
+  const adminTokenSection = isAdmin ? `
+    <div class="bg-slate-50/90 p-2.5 rounded-xl border border-slate-100 space-y-1.5 text-[10px]">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-slate-400 font-semibold flex items-center space-x-1 shrink-0">
+          <i data-lucide="key" class="w-3 h-3 text-emerald-600"></i>
+          <span>Token:</span>
+        </span>
+        <div class="flex items-center space-x-1 min-w-0">
+          <span class="bot-token-text font-mono text-slate-700 truncate max-w-[140px]" data-bot-id="${safeBotId}" data-revealed="false">${escapeHtml(maskedToken)}</span>
+          ${rawToken ? `
+            <button type="button" data-action="toggle-card-token" data-bot-id="${safeBotId}" class="p-1 text-slate-400 hover:text-indigo-600 rounded-md hover:bg-white transition cursor-pointer shrink-0" title="ดู / ซ่อน Token">
+              <i data-lucide="eye" class="w-3 h-3"></i>
+            </button>
+            <button type="button" data-action="copy-card-token" data-bot-id="${safeBotId}" class="p-1 text-slate-400 hover:text-emerald-600 rounded-md hover:bg-white transition cursor-pointer shrink-0" title="คัดลอก Token">
+              <i data-lucide="copy" class="w-3 h-3"></i>
+            </button>
+          ` : ''}
+        </div>
+      </div>
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-slate-400 font-semibold shrink-0">Group ID:</span>
+        <span class="font-mono ${b.targetGroupId ? 'text-slate-600' : 'text-slate-400 italic'} truncate">${groupText}</span>
+      </div>
+    </div>
+  ` : '';
+
   return `
     <div class="bg-white p-3.5 sm:p-4 rounded-2xl border ${isChecked ? 'border-indigo-300 ring-2 ring-indigo-200/50 bg-indigo-50/20' : 'border-slate-200'} shadow-2xs space-y-3 hover:border-slate-300 transition">
       <div class="flex items-start justify-between gap-2">
@@ -1251,6 +1287,8 @@ function buildBotCardHtml(b, isAdmin) {
           <span class="font-semibold text-blue-600">${modeText}</span>
         </div>
       </div>
+
+      ${adminTokenSection}
 
       <div class="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
         <button type="button" data-action="check-quota" data-bot-id="${safeBotId}" class="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl font-medium text-[11px] flex items-center space-x-1 active:scale-95 transition cursor-pointer">
@@ -1488,12 +1526,26 @@ function setupBotModal() {
         payload.channelAccessToken = rawToken;
       }
 
-      if (!payload.name || !payload.targetGroupId) {
+      if (!payload.name) {
         Swal.fire({
           position: 'center',
           icon: 'warning',
           title: 'กรุณากรอกข้อมูลให้ครบถ้วน',
-          text: 'กรุณาระบุชื่อบอต และ LINE Group ID',
+          text: 'กรุณาระบุชื่อบอต',
+          confirmButtonColor: '#4F46E5',
+          confirmButtonText: 'ตกลง'
+        });
+        return;
+      }
+
+      const existingBot = id ? cachedBots.find(b => b.id === id) : null;
+      const hasExistingToken = Boolean(existingBot && existingBot.hasCustomToken);
+      if (!rawToken && !hasExistingToken) {
+        Swal.fire({
+          position: 'center',
+          icon: 'warning',
+          title: 'กรุณากรอก Channel Access Token',
+          text: 'Channel Access Token เป็นข้อมูลสำคัญที่จำเป็นต้องกรอก',
           confirmButtonColor: '#4F46E5',
           confirmButtonText: 'ตกลง'
         });
@@ -1622,13 +1674,17 @@ async function openBotModal(botId = null) {
       }
       if (tokenStatus) {
         tokenStatus.textContent = bot.hasCustomToken
-          ? 'ตั้งค่า Token เฉพาะไว้แล้ว (เว้นว่างเพื่อใช้ค่าเดิม)'
-          : 'ใช้ Token ค่ามาตรฐานของระบบ (เว้นว่างไว้ได้)';
+          ? 'ตั้งค่า Token ไว้แล้ว (เว้นว่างเพื่อใช้ค่าเดิม)'
+          : 'จำเป็นต้องกรอก Channel Access Token';
+        tokenStatus.className = bot.hasCustomToken
+          ? 'text-[11px] text-emerald-600 font-medium'
+          : 'text-[11px] text-rose-500 font-medium';
       }
       if (tokenInput) {
+        tokenInput.required = !bot.hasCustomToken;
         tokenInput.placeholder = bot.hasCustomToken
           ? 'กรอกเฉพาะเมื่อต้องการเปลี่ยน Token ใหม่'
-          : 'เว้นว่างไว้เพื่อใช้ Token ค่ามาตรฐาน';
+          : 'วาง Channel Access Token ของบอต LINE OA';
       }
     }
   } else {
@@ -1645,10 +1701,12 @@ async function openBotModal(botId = null) {
       updateModalCalcModeDesc('realtime');
     }
     if (tokenStatus) {
-      tokenStatus.textContent = 'เว้นว่างไว้เพื่อใช้ Token ค่ามาตรฐาน';
+      tokenStatus.textContent = 'จำเป็นต้องกรอก';
+      tokenStatus.className = 'text-[11px] text-rose-500 font-medium';
     }
     if (tokenInput) {
-      tokenInput.placeholder = 'เว้นว่างไว้หากต้องการใช้ Token เดิมของระบบ';
+      tokenInput.required = true;
+      tokenInput.placeholder = 'วาง Channel Access Token ของบอต LINE OA';
     }
   }
 
@@ -3132,7 +3190,49 @@ function renderEditUserRoomsGrid(query = '') {
   }).join('');
 }
 
+function toggleCardTokenVisibility(botId, btn) {
+  const bot = cachedBots.find(b => b.id === botId);
+  const textEl = document.querySelector(`.bot-token-text[data-bot-id="${CSS.escape(botId)}"]`);
+  if (!bot || !bot.channelAccessToken || !textEl) return;
+
+  const isRevealed = textEl.dataset.revealed === 'true';
+  const rawToken = String(bot.channelAccessToken || '').trim();
+  const maskedToken = rawToken.length > 14
+    ? `${rawToken.slice(0, 8)}••••••••${rawToken.slice(-6)}`
+    : '••••••••••••';
+
+  if (isRevealed) {
+    textEl.textContent = maskedToken;
+    textEl.dataset.revealed = 'false';
+    textEl.classList.remove('break-all', 'whitespace-normal');
+    textEl.classList.add('truncate', 'max-w-[140px]');
+    if (btn) btn.innerHTML = '<i data-lucide="eye" class="w-3 h-3"></i>';
+  } else {
+    textEl.textContent = rawToken;
+    textEl.dataset.revealed = 'true';
+    textEl.classList.remove('truncate', 'max-w-[140px]');
+    textEl.classList.add('break-all', 'whitespace-normal');
+    if (btn) btn.innerHTML = '<i data-lucide="eye-off" class="w-3 h-3"></i>';
+  }
+  if (window.lucide) lucide.createIcons();
+}
+
+async function copyCardToken(botId) {
+  const bot = cachedBots.find(b => b.id === botId);
+  if (!bot || !bot.channelAccessToken) return;
+  try {
+    await navigator.clipboard.writeText(bot.channelAccessToken);
+    Toast.fire({ icon: 'success', title: 'คัดลอก Channel Access Token แล้ว', timer: 1500 });
+  } catch {
+    Toast.fire({ icon: 'error', title: 'ไม่สามารถคัดลอกอัตโนมัติได้' });
+  }
+}
+
 function setupAdminUsersView() {
+  const addModal = document.getElementById('adminAddUserModal');
+  const btnOpenAdd = document.getElementById('btnOpenAddUserModal');
+  const btnCloseAdd = document.getElementById('btnCloseAddUserModal');
+  const btnCancelAdd = document.getElementById('btnCancelAddUserModal');
   const addForm = document.getElementById('adminAddUsersForm');
   const container = document.getElementById('adminUsersContainer');
   const editModal = document.getElementById('adminEditUserModal');
@@ -3142,6 +3242,31 @@ function setupAdminUsersView() {
   const editRoomsSearch = document.getElementById('editUserRoomsSearch');
   const editRoomsGrid = document.getElementById('editUserRoomsGrid');
   const btnClearRooms = document.getElementById('btnClearEditUserRooms');
+  const btnToggleEditPwd = document.getElementById('btnToggleEditUserPassword');
+
+  if (btnOpenAdd && addModal) {
+    btnOpenAdd.addEventListener('click', () => {
+      if (addForm) addForm.reset();
+      addModal.classList.remove('hidden');
+      if (window.lucide) lucide.createIcons();
+    });
+  }
+  if (btnCloseAdd && addModal) btnCloseAdd.addEventListener('click', () => addModal.classList.add('hidden'));
+  if (btnCancelAdd && addModal) btnCancelAdd.addEventListener('click', () => addModal.classList.add('hidden'));
+
+  if (btnToggleEditPwd) {
+    btnToggleEditPwd.addEventListener('click', () => {
+      const pwdInput = document.getElementById('editUserNewPassword');
+      const eyeIcon = document.getElementById('editUserPasswordEyeIcon');
+      if (!pwdInput) return;
+      const show = pwdInput.type === 'password';
+      pwdInput.type = show ? 'text' : 'password';
+      if (eyeIcon) {
+        eyeIcon.setAttribute('data-lucide', show ? 'eye-off' : 'eye');
+        if (window.lucide) lucide.createIcons();
+      }
+    });
+  }
 
   if (btnCloseEdit && editModal) btnCloseEdit.addEventListener('click', () => editModal.classList.add('hidden'));
   if (btnCancelEdit && editModal) btnCancelEdit.addEventListener('click', () => editModal.classList.add('hidden'));
@@ -3184,6 +3309,7 @@ function setupAdminUsersView() {
         if (!res.ok || !data.success) throw new Error(data.message || 'เพิ่มผู้ใช้งานไม่สำเร็จ');
 
         addForm.reset();
+        if (addModal) addModal.classList.add('hidden');
         await loadAdminUsers();
         Toast.fire({ icon: 'success', title: 'เพิ่มสิทธิ์อีเมลสำเร็จ', text: data.message });
       } catch (err) {
@@ -3212,6 +3338,8 @@ function setupAdminUsersView() {
     editForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       const email = document.getElementById('editUserEmailInput')?.value || '';
+      const newEmail = document.getElementById('editUserNewEmail')?.value.trim() || '';
+      const newPassword = document.getElementById('editUserNewPassword')?.value || '';
       const role = document.getElementById('editUserRole')?.value || 'teacher';
       const status = document.getElementById('editUserStatus')?.value || 'active';
       const fullName = document.getElementById('editUserFullName')?.value.trim() || '';
@@ -3221,13 +3349,13 @@ function setupAdminUsersView() {
         const res = await window.authFetch(`/api/admin/users/${encodeURIComponent(email)}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ role, status, fullName, assignedClassrooms })
+          body: JSON.stringify({ newEmail, newPassword, role, status, fullName, assignedClassrooms })
         });
         const data = await res.json();
         if (!res.ok || !data.success) throw new Error(data.message || 'อัปเดตไม่สำเร็จ');
         if (editModal) editModal.classList.add('hidden');
         await loadAdminUsers();
-        Toast.fire({ icon: 'success', title: 'อัปเดตสิทธิ์เรียบร้อย' });
+        Toast.fire({ icon: 'success', title: 'อัปเดตข้อมูลผู้ใช้งานเรียบร้อย' });
       } catch (err) {
         Swal.fire({ position: 'center', icon: 'error', title: 'บันทึกไม่สำเร็จ', text: err.message });
       }
@@ -3313,6 +3441,13 @@ function openEditUserModal(email) {
 
   document.getElementById('editUserEmailLabel').textContent = user.email;
   document.getElementById('editUserEmailInput').value = user.email;
+  const newEmailEl = document.getElementById('editUserNewEmail');
+  if (newEmailEl) newEmailEl.value = user.email;
+  const newPwdEl = document.getElementById('editUserNewPassword');
+  if (newPwdEl) {
+    newPwdEl.value = '';
+    newPwdEl.type = 'password';
+  }
   document.getElementById('editUserRole').value = user.role || 'teacher';
   document.getElementById('editUserStatus').value = user.status || 'active';
   document.getElementById('editUserFullName').value = user.fullName || '';

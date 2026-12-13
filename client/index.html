@@ -1086,42 +1086,18 @@
                 <span>Admin Access Control</span>
               </div>
               <h2 class="text-xl font-black tracking-tight text-white">จัดการรายชื่ออีเมลอาจารย์และสิทธิ์ห้องเรียน</h2>
-              <p class="text-xs text-slate-300">เพิ่มอีเมลที่อนุญาตให้ลงทะเบียน OTP และตรวจสอบ/ปรับเปลี่ยนห้องที่ปรึกษา</p>
+              <p class="text-xs text-slate-300">เพิ่มอีเมลที่อนุญาตให้ลงทะเบียน OTP และตรวจสอบ/ปรับเปลี่ยนสิทธิ์ผู้ใช้</p>
             </div>
-            <div class="bg-white/10 px-4 py-2.5 rounded-2xl border border-white/10 text-center shrink-0">
-              <div class="text-[10px] text-slate-300">บัญชีทั้งหมด</div>
-              <div class="text-xl font-black text-amber-300" id="adminUsersCount">0</div>
+            <div class="flex items-center gap-3 shrink-0">
+              <div class="bg-white/10 px-4 py-2 rounded-2xl border border-white/10 text-center">
+                <div class="text-[10px] text-slate-300">บัญชีทั้งหมด</div>
+                <div class="text-lg font-black text-amber-300 leading-tight" id="adminUsersCount">0</div>
+              </div>
+              <button type="button" id="btnOpenAddUserModal" class="px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-2xl text-xs font-bold shadow-lg shadow-blue-600/25 inline-flex items-center space-x-1.5 transition cursor-pointer active:scale-95">
+                <i data-lucide="user-plus" class="w-4 h-4 stroke-[2]"></i>
+                <span>เพิ่มผู้ใช้งาน</span>
+              </button>
             </div>
-          </div>
-
-          <!-- Add Whitelist Emails Card -->
-          <div class="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 space-y-4">
-            <h3 class="text-sm font-bold text-slate-800 flex items-center space-x-2">
-              <i data-lucide="user-plus" class="w-4 h-4 text-blue-600"></i>
-              <span>เพิ่มอีเมลอาจารย์เข้าสู่ระบบ (Whitelist)</span>
-            </h3>
-            <form id="adminAddUsersForm" class="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
-              <div class="md:col-span-6 space-y-1">
-                <label class="block text-xs font-semibold text-slate-600">อีเมลอาจารย์ (ใส่ได้หลายอีเมล คั่นด้วย Enter หรือ ,)</label>
-                <textarea id="adminAddEmails" rows="2" required placeholder="teacher1@ptn.ac.th, teacher2@ptn.ac.th" class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"></textarea>
-              </div>
-              <div class="md:col-span-3 space-y-1">
-                <label class="block text-xs font-semibold text-slate-600">ชื่ออาจารย์ (กรณีเพิ่ม 1 คน)</label>
-                <input type="text" id="adminAddFullName" placeholder="เช่น อ.สมชาย" class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500">
-              </div>
-              <div class="md:col-span-1 space-y-1">
-                <label class="block text-xs font-semibold text-slate-600">สิทธิ์</label>
-                <select id="adminAddRole" class="w-full px-2 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500">
-                  <option value="teacher">ครู</option>
-                  <option value="admin">Admin</option>
-                </select>
-              </div>
-              <div class="md:col-span-2">
-                <button type="submit" class="w-full py-2 px-4 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-sm transition cursor-pointer">
-                  + เพิ่มสิทธิ์อีเมล
-                </button>
-              </div>
-            </form>
           </div>
 
           <!-- Users List -->
@@ -1347,12 +1323,12 @@
           </div>
 
           <div>
-            <div class="flex items-center justify-between mb-1">
-              <label class="block text-xs font-semibold text-slate-700">Channel Access Token</label>
-              <span id="modalTokenStatus" class="text-[11px] text-slate-400">เว้นว่างไว้เพื่อใช้ Token ค่ามาตรฐาน</span>
+            <div class="flex flex-wrap items-center justify-between gap-1 mb-1">
+              <label class="block text-xs font-semibold text-slate-700">Channel Access Token <span class="text-rose-500">*</span></label>
+              <span id="modalTokenStatus" class="text-[11px] text-rose-500 font-medium">จำเป็นต้องกรอก</span>
             </div>
             <div class="relative">
-              <input type="password" id="modalToken" autocomplete="new-password" placeholder="เว้นว่างไว้หากต้องการใช้ Token เดิมของระบบ"
+              <input type="password" id="modalToken" required autocomplete="new-password" placeholder="วาง Channel Access Token ของบอต LINE OA"
                 class="w-full pl-3.5 pr-10 py-2.5 bg-white border border-slate-200 rounded-xl text-xs sm:text-sm font-mono focus:ring-2 focus:ring-indigo-500 focus:outline-none shadow-2xs">
               <button type="button" id="btnToggleTokenVisible" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1 rounded-lg cursor-pointer">
                 <i data-lucide="eye" class="w-4 h-4" id="tokenEyeIcon"></i>
@@ -1361,8 +1337,8 @@
           </div>
 
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">LINE Group ID (รหัสห้องแชทกลุ่ม) <span class="text-rose-500">*</span></label>
-            <input type="text" id="modalGroupId" required placeholder="เช่น C1234567890abcdef... หรือ U..."
+            <label class="block text-xs font-semibold text-slate-700 mb-1">LINE Group ID (รหัสห้องแชทกลุ่ม) <span class="text-slate-400 font-normal">(ไม่บังคับ — กรอกหรือไม่กรอกก็ได้)</span></label>
+            <input type="text" id="modalGroupId" placeholder="เช่น C1234567890abcdef... (เว้นว่างไว้ก่อนได้)"
               class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs sm:text-sm font-mono focus:ring-2 focus:ring-indigo-500 focus:outline-none shadow-2xs">
           </div>
         </div>
@@ -1554,13 +1530,59 @@
   </div>
 
   <!-- ======================================================== -->
+  <!-- MODAL: ADMIN ADD USER (ป๊อปอัพเพิ่มผู้ใช้งาน) -->
+  <!-- ======================================================== -->
+  <div id="adminAddUserModal" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 hidden">
+    <div class="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl shadow-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div class="flex items-center space-x-3">
+          <div class="w-9 h-9 rounded-2xl bg-blue-50 border border-blue-100 text-blue-600 flex items-center justify-center shrink-0">
+            <i data-lucide="user-plus" class="w-4 h-4 stroke-[2]"></i>
+          </div>
+          <div>
+            <h3 class="font-bold text-base text-slate-900">เพิ่มผู้ใช้งานเข้าสู่ระบบ</h3>
+            <p class="text-xs text-slate-500">เพิ่มอีเมลที่อนุญาตให้ลงทะเบียน OTP (Whitelist)</p>
+          </div>
+        </div>
+        <button type="button" id="btnCloseAddUserModal" class="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <form id="adminAddUsersForm" class="space-y-3.5">
+        <div class="space-y-1">
+          <label class="block text-xs font-semibold text-slate-700">อีเมลอาจารย์ (ใส่ได้หลายอีเมล คั่นด้วย Enter หรือ ,) <span class="text-rose-500">*</span></label>
+          <textarea id="adminAddEmails" rows="3" required placeholder="teacher1@ptn.ac.th, teacher2@ptn.ac.th" class="w-full px-3.5 py-2.5 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white"></textarea>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="space-y-1">
+            <label class="block text-xs font-semibold text-slate-700">ชื่ออาจารย์ (กรณีเพิ่ม 1 คน)</label>
+            <input type="text" id="adminAddFullName" placeholder="เช่น อ.สมชาย" class="w-full px-3.5 py-2.5 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white">
+          </div>
+          <div class="space-y-1">
+            <label class="block text-xs font-semibold text-slate-700">สิทธิ์การใช้งาน</label>
+            <select id="adminAddRole" class="w-full px-3.5 py-2.5 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white">
+              <option value="teacher">อาจารย์ที่ปรึกษา</option>
+              <option value="admin">ผู้ดูแลระบบ (Admin)</option>
+            </select>
+          </div>
+        </div>
+        <div class="pt-2 flex justify-end space-x-2 border-t border-slate-100">
+          <button type="button" id="btnCancelAddUserModal" class="px-4 py-2 border border-slate-200 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer">ยกเลิก</button>
+          <button type="submit" class="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-sm cursor-pointer">บันทึกและเพิ่มสิทธิ์</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ======================================================== -->
   <!-- MODAL: ADMIN EDIT USER (แก้ไขสิทธิ์/ห้องของอาจารย์) -->
   <!-- ======================================================== -->
-  <div id="adminEditUserModal" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 hidden">
-    <div class="bg-white w-full max-w-lg rounded-3xl shadow-2xl p-6 space-y-4">
+  <div id="adminEditUserModal" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 hidden">
+    <div class="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl shadow-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3">
         <div>
-          <h3 class="font-bold text-base text-slate-900">แก้ไขสิทธิ์ผู้ใช้งาน</h3>
+          <h3 class="font-bold text-base text-slate-900">แก้ไขข้อมูลและสิทธิ์ผู้ใช้งาน</h3>
           <p id="editUserEmailLabel" class="text-xs text-slate-500 font-mono"></p>
         </div>
         <button type="button" id="btnCloseEditUserModal" class="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer">
@@ -1570,6 +1592,21 @@
 
       <form id="adminEditUserForm" class="space-y-3.5">
         <input type="hidden" id="editUserEmailInput">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">อีเมลผู้ใช้งาน <span class="text-rose-500">*</span></label>
+            <input type="email" id="editUserNewEmail" required class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl font-mono focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">รหัสผ่านใหม่ <span class="text-slate-400 font-normal">(เว้นว่างถ้าไม่เปลี่ยน)</span></label>
+            <div class="relative">
+              <input type="password" id="editUserNewPassword" minlength="6" autocomplete="new-password" placeholder="อย่างน้อย 6 ตัวอักษร" class="w-full pl-3 pr-9 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white">
+              <button type="button" id="btnToggleEditUserPassword" class="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1 cursor-pointer">
+                <i data-lucide="eye" class="w-3.5 h-3.5" id="editUserPasswordEyeIcon"></i>
+              </button>
+            </div>
+          </div>
+        </div>
         <div class="grid grid-cols-2 gap-3">
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">บทบาท (Role)</label>
