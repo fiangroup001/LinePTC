@@ -52,7 +52,9 @@ import {
   requireOnboarded,
   verifySupabaseToken,
   setSessionCookie,
-  clearSessionCookie
+  clearSessionCookie,
+  extractTokenFromRequest,
+  invalidateAuthCache
 } from '../middleware/auth.js';
 
 const router = express.Router();
@@ -408,6 +410,8 @@ router.post('/auth/resend-otp', authSessionLimiter, async (req, res) => {
  * ล้าง HttpOnly Session Cookie
  */
 router.post('/auth/logout', (req, res) => {
+  const token = extractTokenFromRequest(req);
+  if (token) invalidateAuthCache('', token);
   clearSessionCookie(req, res);
   res.json({ success: true });
 });
@@ -487,6 +491,7 @@ router.post('/me/classrooms', async (req, res) => {
   try {
     const classrooms = req.body?.classrooms;
     const updated = await setMyClassrooms(req.profile, classrooms);
+    invalidateAuthCache(req.profile.email, req.authToken);
     return res.json({
       success: true,
       message: 'บันทึกห้องที่ปรึกษาเรียบร้อยแล้ว',
@@ -1078,6 +1083,7 @@ router.put('/admin/users/:email', requireAdmin, async (req, res) => {
   try {
     const targetEmail = decodeURIComponent(req.params.email || '');
     const updated = await updateTeacherAccount(targetEmail, req.body || {});
+    invalidateAuthCache(targetEmail);
     return res.json({
       success: true,
       message: 'อัปเดตข้อมูลผู้ใช้งานสำเร็จ',
@@ -1095,6 +1101,7 @@ router.delete('/admin/users/:email', requireAdmin, async (req, res) => {
   try {
     const targetEmail = decodeURIComponent(req.params.email || '');
     await deleteTeacherAccount(targetEmail, req.profile.email);
+    invalidateAuthCache(targetEmail);
     return res.json({ success: true, message: 'ลบบัญชีผู้ใช้งานสำเร็จ' });
   } catch (error) {
     return res.status(400).json({

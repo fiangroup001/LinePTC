@@ -3,6 +3,14 @@ import { getTeacherProfileByAuthUser } from '../services/userProfileService.js';
 
 export const SESSION_COOKIE_NAME = 'lt_session';
 const SESSION_COOKIE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const AUTH_CACHE_TTL_MS = 30 * 1000;
+const tokenUserCache = new Map();
+const profileEmailCache = new Map();
+
+export function invalidateAuthCache(email = '', token = '') {
+  if (token) tokenUserCache.delete(token);
+  if (email) profileEmailCache.delete(String(email).trim().toLowerCase());
+}
 
 function parseCookies(cookieHeader) {
   const cookies = {};
@@ -75,11 +83,19 @@ export async function verifySupabaseToken(token) {
     return { configured: true, user: null, error: 'Missing authentication token' };
   }
 
+  const cached = tokenUserCache.get(token);
+  if (cached && cached.expiresAt > Date.now()) {
+    return { configured: true, user: cached.user, error: null };
+  }
+
   try {
     const { data, error } = await supabase.auth.getUser(token);
     if (error || !data?.user) {
+      tokenUserCache.delete(token);
       return { configured: true, user: null, error: 'Invalid or expired session' };
     }
+    if (tokenUserCache.size > 500) tokenUserCache.clear();
+    tokenUserCache.set(token, { user: data.user, expiresAt: Date.now() + AUTH_CACHE_TTL_MS });
     return { configured: true, user: data.user, error: null };
   } catch {
     return { configured: true, user: null, error: 'Token verification failed' };
@@ -133,7 +149,16 @@ export async function requireAuth(req, res, next) {
     });
   }
 
-  const profile = await getTeacherProfileByAuthUser(result.user);
+  const emailKey = String(result.user.email || '').trim().toLowerCase();
+  const cachedProfile = emailKey ? profileEmailCache.get(emailKey) : null;
+  let profile = (cachedProfile && cachedProfile.expiresAt > Date.now()) ? cachedProfile.profile : null;
+  if (!profile) {
+    profile = await getTeacherProfileByAuthUser(result.user);
+    if (profile && emailKey) {
+      if (profileEmailCache.size > 500) profileEmailCache.clear();
+      profileEmailCache.set(emailKey, { profile, expiresAt: Date.now() + AUTH_CACHE_TTL_MS });
+    }
+  }
   if (!profile) {
     return res.status(403).json({
       success: false,

@@ -3007,6 +3007,41 @@ async function runOnboardingFlow() {
   });
 }
 
+let editUserSelectedRooms = new Set();
+
+function renderEditUserRoomsGrid(query = '') {
+  const grid = document.getElementById('editUserRoomsGrid');
+  const preview = document.getElementById('editUserRoomsPreview');
+  if (preview) {
+    preview.textContent = editUserSelectedRooms.size > 0
+      ? Array.from(editUserSelectedRooms).join(', ')
+      : 'ยังไม่ได้เลือก (ให้ครูเลือกเองตอนเข้าสู่ระบบ)';
+  }
+  if (!grid) return;
+
+  const list = (allClassesList && allClassesList.length > 0) ? allClassesList : DEFAULT_CLASSROOMS;
+  const q = String(query || '').trim().toLowerCase();
+  const filtered = list.filter(r =>
+    !q || (r.classroom || '').toLowerCase().includes(q) || (r.gradeLevel || '').toLowerCase().includes(q)
+  );
+
+  if (filtered.length === 0) {
+    grid.innerHTML = '<div class="col-span-full text-center py-4 text-xs text-slate-400">ไม่พบห้องเรียนที่ค้นหา</div>';
+    return;
+  }
+
+  grid.innerHTML = filtered.map(r => {
+    const checked = editUserSelectedRooms.has(r.classroom);
+    const safeRoom = escapeHtml(r.classroom);
+    return `
+      <label class="flex items-center space-x-2 p-2 rounded-xl border ${checked ? 'bg-blue-50 border-blue-400 text-blue-800' : 'bg-white border-slate-200 text-slate-700'} cursor-pointer text-xs font-semibold hover:border-blue-300 transition">
+        <input type="checkbox" class="edit-user-room-cb rounded text-blue-600" value="${safeRoom}" ${checked ? 'checked' : ''}>
+        <span class="truncate">${safeRoom}</span>
+      </label>
+    `;
+  }).join('');
+}
+
 function setupAdminUsersView() {
   const addForm = document.getElementById('adminAddUsersForm');
   const container = document.getElementById('adminUsersContainer');
@@ -3014,9 +3049,31 @@ function setupAdminUsersView() {
   const editForm = document.getElementById('adminEditUserForm');
   const btnCloseEdit = document.getElementById('btnCloseEditUserModal');
   const btnCancelEdit = document.getElementById('btnCancelEditUserModal');
+  const editRoomsSearch = document.getElementById('editUserRoomsSearch');
+  const editRoomsGrid = document.getElementById('editUserRoomsGrid');
+  const btnClearRooms = document.getElementById('btnClearEditUserRooms');
 
   if (btnCloseEdit && editModal) btnCloseEdit.addEventListener('click', () => editModal.classList.add('hidden'));
   if (btnCancelEdit && editModal) btnCancelEdit.addEventListener('click', () => editModal.classList.add('hidden'));
+
+  if (editRoomsSearch) {
+    editRoomsSearch.addEventListener('input', () => renderEditUserRoomsGrid(editRoomsSearch.value));
+  }
+  if (editRoomsGrid) {
+    editRoomsGrid.addEventListener('change', (e) => {
+      const cb = e.target.closest('.edit-user-room-cb');
+      if (!cb) return;
+      if (cb.checked) editUserSelectedRooms.add(cb.value);
+      else editUserSelectedRooms.delete(cb.value);
+      renderEditUserRoomsGrid(editRoomsSearch ? editRoomsSearch.value : '');
+    });
+  }
+  if (btnClearRooms) {
+    btnClearRooms.addEventListener('click', () => {
+      editUserSelectedRooms.clear();
+      renderEditUserRoomsGrid(editRoomsSearch ? editRoomsSearch.value : '');
+    });
+  }
 
   if (addForm) {
     addForm.addEventListener('submit', async (e) => {
@@ -3068,11 +3125,7 @@ function setupAdminUsersView() {
       const role = document.getElementById('editUserRole')?.value || 'teacher';
       const status = document.getElementById('editUserStatus')?.value || 'active';
       const fullName = document.getElementById('editUserFullName')?.value.trim() || '';
-      const rawRooms = document.getElementById('editUserClassrooms')?.value || '';
-      const assignedClassrooms = rawRooms
-        .split(',')
-        .map(s => s.trim())
-        .filter(Boolean);
+      const assignedClassrooms = Array.from(editUserSelectedRooms);
 
       try {
         const res = await window.authFetch(`/api/admin/users/${encodeURIComponent(email)}`, {
@@ -3170,7 +3223,11 @@ function openEditUserModal(email) {
   document.getElementById('editUserRole').value = user.role || 'teacher';
   document.getElementById('editUserStatus').value = user.status || 'active';
   document.getElementById('editUserFullName').value = user.fullName || '';
-  document.getElementById('editUserClassrooms').value = (user.assignedClassrooms || []).join(', ');
+
+  editUserSelectedRooms = new Set(user.assignedClassrooms || []);
+  const searchEl = document.getElementById('editUserRoomsSearch');
+  if (searchEl) searchEl.value = '';
+  renderEditUserRoomsGrid('');
 
   modal.classList.remove('hidden');
 }

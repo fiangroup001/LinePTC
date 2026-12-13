@@ -220,7 +220,7 @@ function setupLoginEventListeners() {
           title: 'เข้าสู่ระบบสำเร็จ!',
           text: 'ยินดีต้อนรับเข้าสู่ระบบ LineTrack PTC',
           confirmButtonColor: '#2563eb',
-          timer: 1500,
+          timer: 450,
           showConfirmButton: false
         });
         window.location.href = '/';
@@ -251,7 +251,6 @@ function setupLoginEventListeners() {
   if (registerForm) {
     registerForm.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const fullName = document.getElementById('regFullName')?.value.trim() || '';
       const email = document.getElementById('regEmail')?.value.trim().toLowerCase() || '';
       const password = document.getElementById('regPassword')?.value || '';
       const confirmPassword = document.getElementById('regConfirmPassword')?.value || '';
@@ -278,16 +277,17 @@ function setupLoginEventListeners() {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'same-origin',
-          body: JSON.stringify({ email, password, confirmPassword, fullName })
+          body: JSON.stringify({ email, password, confirmPassword })
         });
         const data = await res.json();
         if (!res.ok || !data.success) {
           throw new Error(data.message || 'ลงทะเบียนไม่สำเร็จ');
         }
 
-        pendingRegistration = { email, fullName };
+        pendingRegistration = { email, fullName: '' };
 
         if (!data.otpRequired && data.session?.access_token) {
+          sessionStorage.setItem('lt_synced_at', String(Date.now()));
           if (typeof window.setSupabaseClientSession === 'function') {
             await window.setSupabaseClientSession(data.session.access_token, data.session.refresh_token);
           }
@@ -296,7 +296,7 @@ function setupLoginEventListeners() {
             icon: 'success',
             title: 'ลงทะเบียนสำเร็จ!',
             text: 'กำลังพาไปเลือกห้องที่ปรึกษา...',
-            timer: 1500,
+            timer: 500,
             showConfirmButton: false
           });
           window.location.href = '/';
@@ -367,6 +367,7 @@ function setupLoginEventListeners() {
         }
 
         stopOtpTimer();
+        sessionStorage.setItem('lt_synced_at', String(Date.now()));
         if (data.session?.access_token && typeof window.setSupabaseClientSession === 'function') {
           await window.setSupabaseClientSession(data.session.access_token, data.session.refresh_token);
         }
@@ -376,7 +377,7 @@ function setupLoginEventListeners() {
           icon: 'success',
           title: 'ยืนยันตัวตนสำเร็จ!',
           text: 'กรุณาเลือกห้องเรียนที่ปรึกษาของคุณในขั้นตอนถัดไป',
-          timer: 1500,
+          timer: 500,
           showConfirmButton: false
         });
         window.location.href = '/';

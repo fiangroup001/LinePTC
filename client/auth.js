@@ -37,9 +37,15 @@ async function initSupabaseAuth() {
 /**
  * ซิงค์เซสชันกับฝั่งเซิร์ฟเวอร์เพื่อให้ตั้งค่า HttpOnly Cookie (lt_session)
  */
-async function syncServerSession(accessToken) {
+async function syncServerSession(accessToken, force = false) {
   if (!accessToken) return false;
   try {
+    if (!force) {
+      const lastSynced = Number(sessionStorage.getItem('lt_synced_at') || 0);
+      if (lastSynced && Date.now() - lastSynced < 60000) {
+        return true;
+      }
+    }
     const res = await fetch('/api/auth/session', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -48,7 +54,11 @@ async function syncServerSession(accessToken) {
     });
     if (!res.ok) return false;
     const data = await res.json().catch(() => ({}));
-    return Boolean(data && data.success !== false);
+    const ok = Boolean(data && data.success !== false);
+    if (ok) {
+      sessionStorage.setItem('lt_synced_at', String(Date.now()));
+    }
+    return ok;
   } catch {
     return false;
   }
@@ -189,7 +199,7 @@ async function loginUser(email, password) {
     throw new Error('ไม่พบข้อมูลเซสชันจากการเข้าสู่ระบบ');
   }
 
-  const synced = await syncServerSession(data.session.access_token);
+  const synced = await syncServerSession(data.session.access_token, true);
   if (!synced) {
     await sb.auth.signOut().catch(() => {});
     throw new Error('ไม่สามารถสร้างเซสชันฝั่งเซิร์ฟเวอร์ได้');
@@ -203,6 +213,7 @@ async function loginUser(email, password) {
  */
 async function logoutUser() {
   try {
+    sessionStorage.removeItem('lt_synced_at');
     await fetch('/api/auth/logout', {
       method: 'POST',
       credentials: 'same-origin'
@@ -237,3 +248,6 @@ window.authFetch = authFetch;
 window.loginUser = loginUser;
 window.logoutUser = logoutUser;
 window.setSupabaseClientSession = setSupabaseClientSession;
+
+// อุ่นเครื่องโหลดการตั้งค่า Supabase ล่วงหน้าทันทีเพื่อให้การกดล็อกอินเร็วขึ้น
+initSupabaseAuth().catch(() => {});
