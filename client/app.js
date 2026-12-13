@@ -141,6 +141,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (mobileBottomDock) mobileBottomDock.classList.remove('hidden');
   if (authGateOverlay) authGateOverlay.remove();
 
+  renderInitialSkeletons();
+
   // เติมตัวเลือกห้องเรียนตามสิทธิ์
   populateModalClassrooms();
   populateAbsentClassFilter();
@@ -714,6 +716,58 @@ function populateAbsentClassFilter() {
 /**
  * โหลดสถิติภาพรวมและอัปเดตกราฟ
  */
+function revealEl(el) {
+  if (!el) return;
+  el.classList.remove('reveal-fade');
+  void el.offsetWidth;
+  el.classList.add('reveal-fade');
+}
+
+function buildSkeletonCardHtml(lines = 2) {
+  return `
+    <div class="sk-card p-4 space-y-3">
+      <div class="flex items-center space-x-3">
+        <div class="w-9 h-9 rounded-full sk-shimmer shrink-0"></div>
+        <div class="flex-1 space-y-2">
+          <div class="h-3.5 w-2/3 rounded-md sk-shimmer"></div>
+          <div class="h-2.5 w-1/2 rounded-md sk-shimmer"></div>
+        </div>
+      </div>
+      ${lines >= 2 ? `<div class="h-9 w-full rounded-xl sk-shimmer"></div>` : ''}
+    </div>
+  `;
+}
+
+function renderInitialSkeletons() {
+  const rowSkeleton = `
+    <div class="sk-card p-3 flex items-center justify-between gap-3">
+      <div class="flex items-center space-x-2.5 flex-1">
+        <div class="w-7 h-7 rounded-lg sk-shimmer shrink-0"></div>
+        <div class="space-y-1.5 flex-1">
+          <div class="h-3 w-3/5 rounded sk-shimmer"></div>
+          <div class="h-2.5 w-2/5 rounded sk-shimmer"></div>
+        </div>
+      </div>
+      <div class="h-4 w-10 rounded-full sk-shimmer shrink-0"></div>
+    </div>
+  `;
+
+  ['topRoomsList', 'riskRoomsList', 'teacherRiskStudentsList', 'teacherGoodStudentsList'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = `<div class="space-y-2.5">${rowSkeleton}${rowSkeleton}${rowSkeleton}</div>`;
+  });
+
+  ['botCardsContainer', 'adminUsersContainer'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = buildSkeletonCardHtml(2).repeat(3);
+  });
+
+  ['todayPresentContainer', 'todayAbsentContainer'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = buildSkeletonCardHtml(1).repeat(6);
+  });
+}
+
 async function loadOverview() {
   try {
     const res = await window.authFetch('/api/overview');
@@ -722,17 +776,35 @@ async function loadOverview() {
 
     overviewData = result.data;
 
-    // อัปเดตตัวเลข KPI
-    document.getElementById('kpiTotalStudents').innerText = overviewData.totalStudents.toLocaleString();
-    document.getElementById('kpiAvgPct').innerText = `${overviewData.avgPercentage}%`;
-    document.getElementById('kpiGoodCount').innerText = overviewData.goodCount.toLocaleString();
-    document.getElementById('kpiWarningCount').innerText = overviewData.warningCount.toLocaleString();
-    document.getElementById('kpiDangerCount').innerText = overviewData.dangerCount.toLocaleString();
+    // อัปเดตตัวเลข KPI พร้อม Fade-in นุ่มๆ
+    const kpiIds = [
+      ['kpiTotalStudents', overviewData.totalStudents.toLocaleString()],
+      ['kpiAvgPct', `${overviewData.avgPercentage}%`],
+      ['kpiGoodCount', overviewData.goodCount.toLocaleString()],
+      ['kpiWarningCount', overviewData.warningCount.toLocaleString()],
+      ['kpiDangerCount', overviewData.dangerCount.toLocaleString()]
+    ];
+    kpiIds.forEach(([id, text]) => {
+      const el = document.getElementById(id);
+      if (el) {
+        el.innerText = text;
+        revealEl(el);
+      }
+    });
 
     if (overviewData.totalStudents > 0) {
-      document.getElementById('kpiGoodPct').innerText = `${Math.round((overviewData.goodCount / overviewData.totalStudents) * 100)}% ของทั้งหมด`;
-      document.getElementById('kpiWarningPct').innerText = `${Math.round((overviewData.warningCount / overviewData.totalStudents) * 100)}% ของทั้งหมด`;
-      document.getElementById('kpiDangerPct').innerText = `${Math.round((overviewData.dangerCount / overviewData.totalStudents) * 100)}% ของทั้งหมด`;
+      const pctIds = [
+        ['kpiGoodPct', `${Math.round((overviewData.goodCount / overviewData.totalStudents) * 100)}% ของทั้งหมด`],
+        ['kpiWarningPct', `${Math.round((overviewData.warningCount / overviewData.totalStudents) * 100)}% ของทั้งหมด`],
+        ['kpiDangerPct', `${Math.round((overviewData.dangerCount / overviewData.totalStudents) * 100)}% ของทั้งหมด`]
+      ];
+      pctIds.forEach(([id, text]) => {
+        const el = document.getElementById(id);
+        if (el) {
+          el.innerText = text;
+          revealEl(el);
+        }
+      });
     }
 
     if (overviewData.lastUpdated) {
@@ -902,9 +974,20 @@ async function loadStudents() {
   const tbody = document.getElementById('studentTableBody');
   const mobileContainer = document.getElementById('studentCardsContainer');
 
-  tbody.innerHTML = `<tr><td colspan="8" class="text-center py-8 text-slate-400">กำลังค้นหาข้อมูล...</td></tr>`;
+  tbody.innerHTML = Array.from({ length: 5 }).map(() => `
+    <tr class="border-b border-slate-100">
+      <td class="py-3 px-4"><div class="h-3.5 w-6 mx-auto rounded sk-shimmer"></div></td>
+      <td class="py-3 px-4"><div class="h-3.5 w-20 rounded sk-shimmer"></div></td>
+      <td class="py-3 px-4"><div class="h-3.5 w-36 rounded sk-shimmer"></div></td>
+      <td class="py-3 px-4"><div class="h-3.5 w-16 rounded sk-shimmer"></div></td>
+      <td class="py-3 px-4"><div class="h-3.5 w-10 mx-auto rounded sk-shimmer"></div></td>
+      <td class="py-3 px-4"><div class="h-3.5 w-10 mx-auto rounded sk-shimmer"></div></td>
+      <td class="py-3 px-4"><div class="h-3.5 w-12 mx-auto rounded sk-shimmer"></div></td>
+      <td class="py-3 px-4"><div class="h-5 w-20 mx-auto rounded-full sk-shimmer"></div></td>
+    </tr>
+  `).join('');
   if (mobileContainer) {
-    mobileContainer.innerHTML = `<div class="text-center py-8 text-slate-400 text-xs bg-slate-50/50 rounded-2xl border border-dashed border-slate-200">กำลังค้นหาข้อมูล...</div>`;
+    mobileContainer.innerHTML = buildSkeletonCardHtml(1).repeat(4);
   }
 
   try {

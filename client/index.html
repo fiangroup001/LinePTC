@@ -113,6 +113,29 @@
     .mobile-notch-safe {
       padding-top: max(env(safe-area-inset-top, 0px), 12px);
     }
+    /* Luxury Frosted Card + Soft Shimmer Skeleton Loading */
+    @keyframes skShimmer {
+      0% { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
+    .sk-shimmer {
+      background: linear-gradient(110deg, #f1f5f9 25%, #e2e8f0 38%, #f8fafc 50%, #f1f5f9 65%);
+      background-size: 220% 100%;
+      animation: skShimmer 1.45s ease-in-out infinite;
+    }
+    .sk-card {
+      background: rgba(255, 255, 255, 0.96);
+      border: 1px solid rgba(226, 232, 240, 0.85);
+      box-shadow: 0 10px 25px -8px rgba(15, 23, 42, 0.08), 0 4px 10px -4px rgba(15, 23, 42, 0.04);
+      border-radius: 1rem;
+    }
+    @keyframes revealFade {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .reveal-fade {
+      animation: revealFade 0.28s ease-out forwards;
+    }
   </style>
 </head>
 <body class="bg-slate-50 text-slate-800 min-h-screen antialiased selection:bg-blue-100 selection:text-blue-900">
@@ -367,7 +390,7 @@
                   <i data-lucide="users" class="w-4 h-4 stroke-[2]"></i>
                 </div>
               </div>
-              <div class="text-2xl sm:text-3xl font-black text-slate-900" id="kpiTotalStudents">-</div>
+              <div class="text-2xl sm:text-3xl font-black text-slate-900" id="kpiTotalStudents"><span class="inline-block h-7 w-16 rounded-lg sk-shimmer align-middle"></span></div>
               <div id="kpiTotalStudentsSub" class="text-[11px] text-slate-400 mt-1 font-medium">ปวช.1 - ปวส.2 (112 ห้อง)</div>
             </div>
 
@@ -379,7 +402,7 @@
                   <i data-lucide="percent" class="w-4 h-4 stroke-[2]"></i>
                 </div>
               </div>
-              <div class="text-2xl sm:text-3xl font-black text-indigo-600" id="kpiAvgPct">-%</div>
+              <div class="text-2xl sm:text-3xl font-black text-indigo-600" id="kpiAvgPct"><span class="inline-block h-7 w-14 rounded-lg sk-shimmer align-middle"></span></div>
               <div class="text-[11px] text-slate-400 mt-1 font-medium">ของกิจกรรมทั้งหมด</div>
             </div>
 
@@ -391,8 +414,8 @@
                   <i data-lucide="user-check" class="w-4 h-4 stroke-[2]"></i>
                 </div>
               </div>
-              <div class="text-2xl sm:text-3xl font-black text-emerald-600" id="kpiGoodCount">-</div>
-              <div class="text-[11px] text-emerald-600 mt-1 font-bold" id="kpiGoodPct">-</div>
+              <div class="text-2xl sm:text-3xl font-black text-emerald-600" id="kpiGoodCount"><span class="inline-block h-7 w-14 rounded-lg sk-shimmer align-middle"></span></div>
+              <div class="text-[11px] text-emerald-600 mt-1 font-bold" id="kpiGoodPct"><span class="inline-block h-3 w-20 rounded sk-shimmer align-middle"></span></div>
             </div>
 
             <!-- เฝ้าระวัง -->
@@ -403,8 +426,8 @@
                   <i data-lucide="alert-circle" class="w-4 h-4 stroke-[2]"></i>
                 </div>
               </div>
-              <div class="text-2xl sm:text-3xl font-black text-amber-500" id="kpiWarningCount">-</div>
-              <div class="text-[11px] text-amber-600 mt-1 font-bold" id="kpiWarningPct">-</div>
+              <div class="text-2xl sm:text-3xl font-black text-amber-500" id="kpiWarningCount"><span class="inline-block h-7 w-14 rounded-lg sk-shimmer align-middle"></span></div>
+              <div class="text-[11px] text-amber-600 mt-1 font-bold" id="kpiWarningPct"><span class="inline-block h-3 w-20 rounded sk-shimmer align-middle"></span></div>
             </div>
 
             <!-- ตกเกณฑ์ / วิกฤต -->
@@ -415,8 +438,8 @@
                   <i data-lucide="user-x" class="w-4 h-4 stroke-[2]"></i>
                 </div>
               </div>
-              <div class="text-2xl sm:text-3xl font-black text-rose-500" id="kpiDangerCount">-</div>
-              <div class="text-[11px] text-rose-600 mt-1 font-bold" id="kpiDangerPct">-</div>
+              <div class="text-2xl sm:text-3xl font-black text-rose-500" id="kpiDangerCount"><span class="inline-block h-7 w-14 rounded-lg sk-shimmer align-middle"></span></div>
+              <div class="text-[11px] text-rose-600 mt-1 font-bold" id="kpiDangerPct"><span class="inline-block h-3 w-20 rounded sk-shimmer align-middle"></span></div>
             </div>
           </div>
 
