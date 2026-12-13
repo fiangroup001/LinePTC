@@ -108,14 +108,26 @@ export async function verifyRequestSession(req) {
     return {
       authenticated: false,
       configured: isSupabaseConfigured() && Boolean(supabase),
-      user: null
+      user: null,
+      profile: null
     };
   }
   const result = await verifySupabaseToken(token);
+  if (!result.user) {
+    return {
+      authenticated: false,
+      configured: result.configured,
+      user: null,
+      profile: null
+    };
+  }
+  const profile = await getTeacherProfileByAuthUser(result.user);
+  const isActive = Boolean(profile && profile.status !== 'suspended' && profile.status !== 'pending');
   return {
-    authenticated: Boolean(result.user),
+    authenticated: isActive,
     configured: result.configured,
-    user: result.user
+    user: isActive ? result.user : null,
+    profile: isActive ? profile : null
   };
 }
 
@@ -166,9 +178,19 @@ export async function requireAuth(req, res, next) {
     });
   }
   if (profile.status === 'suspended') {
+    clearSessionCookie(req, res);
     return res.status(403).json({
       success: false,
-      message: 'บัญชีนี้ถูกระงับการใช้งานชั่วคราว'
+      code: 'ACCOUNT_SUSPENDED',
+      message: 'บัญชีนี้ถูกระงับการใช้งานชั่วคราว กรุณาติดต่อผู้ดูแลระบบ'
+    });
+  }
+  if (profile.status === 'pending') {
+    clearSessionCookie(req, res);
+    return res.status(403).json({
+      success: false,
+      code: 'ACCOUNT_PENDING',
+      message: 'บัญชีนี้ถูกตั้งค่าให้รอลงทะเบียนใหม่ กรุณาลงทะเบียนและยืนยัน OTP อีกครั้ง'
     });
   }
 

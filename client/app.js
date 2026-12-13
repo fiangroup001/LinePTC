@@ -133,6 +133,14 @@ document.addEventListener('DOMContentLoaded', async () => {
   setupTodayView();
   setupAdminUsersView();
 
+  // เปิดแสดงโครงแดชบอร์ดหลังจากตรวจสอบสิทธิ์ + เลือกห้อง + จัดวางเมนูตามสิทธิ์เรียบร้อยแล้ว
+  const appShell = document.getElementById('appShell');
+  const mobileBottomDock = document.getElementById('mobileBottomDock');
+  const authGateOverlay = document.getElementById('authGateOverlay');
+  if (appShell) appShell.classList.remove('hidden');
+  if (mobileBottomDock) mobileBottomDock.classList.remove('hidden');
+  if (authGateOverlay) authGateOverlay.remove();
+
   // เติมตัวเลือกห้องเรียนตามสิทธิ์
   populateModalClassrooms();
   populateAbsentClassFilter();

@@ -167,6 +167,7 @@ app.use(async (req, res, next) => {
     if (isProtectedJs) {
       return res.status(401).json({ success: false, message: 'Unauthorized' });
     }
+    res.clearCookie('lt_session', { path: '/' });
     return res.redirect(302, '/login.html');
   }
 

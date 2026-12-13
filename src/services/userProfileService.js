@@ -88,11 +88,8 @@ export async function getTeacherProfileByAuthUser(authUser) {
 
     if (existingRow) {
       const updates = {};
-      if (userId && !existingRow.user_id) {
+      if (userId && !existingRow.user_id && existingRow.status === 'active') {
         updates.user_id = userId;
-      }
-      if (existingRow.status === 'pending' && userId) {
-        updates.status = 'active';
       }
       if (isEnvAdmin && existingRow.role !== 'admin') {
         updates.role = 'admin';
@@ -420,6 +417,12 @@ export async function updateTeacherAccount(targetEmail, { newEmail, newPassword,
   }
   if (status === 'pending' || status === 'active' || status === 'suspended') {
     updates.status = status;
+    if (status === 'pending') {
+      updates.user_id = null;
+      if (existing.user_id && supabase?.auth?.admin?.deleteUser) {
+        await supabase.auth.admin.deleteUser(existing.user_id).catch(() => {});
+      }
+    }
   }
   if (typeof fullName === 'string') {
     updates.full_name = fullName.trim();

@@ -177,9 +177,17 @@ router.post('/auth/session', authSessionLimiter, async (req, res) => {
     });
   }
   if (profile.status === 'suspended') {
+    clearSessionCookie(req, res);
     return res.status(403).json({
       success: false,
       message: 'บัญชีนี้ถูกระงับการใช้งานชั่วคราว'
+    });
+  }
+  if (profile.status === 'pending') {
+    clearSessionCookie(req, res);
+    return res.status(403).json({
+      success: false,
+      message: 'บัญชีนี้ยังรอการลงทะเบียน กรุณากดแท็บ "ลงทะเบียนอาจารย์" เพื่อยืนยัน OTP ใหม่'
     });
   }
 
