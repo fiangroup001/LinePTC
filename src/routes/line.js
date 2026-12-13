@@ -58,13 +58,14 @@ async function handleEvent(event) {
   }
 
   try {
-    // ตรวจสอบคำสั่งผูกกลุ่ม LINE กับห้องเรียนอัตโนมัติ (เช่น "ผูกห้อง ชทค.3/1")
+    // ตรวจสอบคำสั่งผูก LINE (ส่วนตัวครู หรือ กลุ่ม) กับห้องเรียนอัตโนมัติ (เช่น "ผูกห้อง ชทค.3/1")
     const bindMatch = userText.match(/^ผูกห้อง\s+(.+)$/i);
     if (bindMatch) {
-      if (!event.source || !event.source.groupId) {
+      const targetId = (event.source && (event.source.groupId || event.source.userId)) || '';
+      if (!targetId) {
         return client.replyMessage({
           replyToken,
-          messages: [{ type: 'text', text: 'คำสั่งนี้ใช้ได้เฉพาะในกลุ่ม LINE เท่านั้นครับ' }]
+          messages: [{ type: 'text', text: 'ไม่สามารถอ่านรหัสผู้ใช้งานหรือกลุ่มได้ กรุณาลองใหม่อีกครั้ง' }]
         });
       }
       const requestedRoom = bindMatch[1].trim();
@@ -80,44 +81,52 @@ async function handleEvent(event) {
           messages: [
             {
               type: 'text',
-              text: `ไม่พบบอตของห้อง "${requestedRoom}" ในระบบครับ\nกรุณาให้แอดมินหรือครูที่ปรึกษาสร้างบอตของห้องนี้ในหน้าเว็บก่อน หรือคัดลอก Group ID นี้ไปวาง:\n${event.source.groupId}`
+              text: `ไม่พบบอตของห้อง "${requestedRoom}" ในระบบครับ\nกรุณาให้แอดมินหรือครูที่ปรึกษาสร้างบอตของห้องนี้ในหน้าเว็บก่อน หรือคัดลอกรหัสนี้ไปวางในระบบ:\n${targetId}`
             }
           ]
         });
       }
 
       for (const b of matchedBots) {
-        await upsertBot({ ...b, targetGroupId: event.source.groupId, enabled: true });
+        await upsertBot({ ...b, targetGroupId: targetId, enabled: true });
       }
 
+      const targetTypeLabel = event.source.groupId ? 'กลุ่มนี้' : 'LINE ส่วนตัวของคุณ';
       return client.replyMessage({
         replyToken,
         messages: [
           {
             type: 'text',
-            text: `ผูกกลุ่มสำเร็จ! บอตห้อง ${matchedBots[0].classroom} เชื่อมต่อกับกลุ่มนี้เรียบร้อยแล้ว\nระบบจะส่งรายงานเข้าแถวอัตโนมัติเวลา ${matchedBots[0].time || '08:30'} น. ทุกวันทำการครับ`
+            text: `ผูกบัญชีสำเร็จ! บอตห้อง ${matchedBots[0].classroom} เชื่อมต่อกับ${targetTypeLabel}เรียบร้อยแล้ว\nระบบจะส่งรายงานเข้าแถวอัตโนมัติเวลา ${matchedBots[0].time || '08:30'} น. ทุกวันทำการครับ`
           }
         ]
       });
     }
 
-    // ตรวจสอบคำสั่งถาม Group ID ในกลุ่ม LINE
-    if (/^(group\s*id|ไอดีกลุ่ม|รหัสกลุ่ม|id\s*กลุ่ม|กลุ่ม\s*id)$/i.test(userText)) {
+    // ตรวจสอบคำสั่งถาม Group ID / User ID ใน LINE
+    if (/^(group\s*id|user\s*id|ไอดีกลุ่ม|ไอดีของฉัน|รหัสกลุ่ม|id\s*กลุ่ม|กลุ่ม\s*id|ไอดี)$/i.test(userText)) {
       if (event.source && event.source.groupId) {
         return client.replyMessage({
           replyToken,
           messages: [
             {
               type: 'text',
-              text: `🔑 Group ID ของกลุ่มนี้คือ:\n${event.source.groupId}\n\n(ระบบได้บันทึกรหัสกลุ่มนี้ลงฐานข้อมูลและหน้าเว็บ Dashboard ให้เรียบร้อยแล้วครับ)`
+              text: `Group ID ของกลุ่มนี้คือ:\n${event.source.groupId}\n\n(ระบบได้บันทึกรหัสกลุ่มนี้ลงฐานข้อมูลและหน้าเว็บ Dashboard ให้เรียบร้อยแล้วครับ)`
             }
           ]
         });
       }
-      return client.replyMessage({
-        replyToken,
-        messages: [{ type: 'text', text: 'คำสั่งนี้ใช้ได้เฉพาะในกลุ่ม LINE เท่านั้นครับ' }]
-      });
+      if (event.source && event.source.userId) {
+        return client.replyMessage({
+          replyToken,
+          messages: [
+            {
+              type: 'text',
+              text: `LINE User ID ของคุณคือ:\n${event.source.userId}\n\nนำรหัสนี้ไปวางในช่อง LINE User ID / Group ID หรือพิมพ์ "ผูกห้อง ชื่อห้อง" เพื่อเชื่อมอัตโนมัติได้เลยครับ`
+            }
+          ]
+        });
+      }
     }
 
     // จำกัดการค้นหาข้อมูลนักเรียน (PII) เฉพาะในกลุ่ม LINE ที่ได้รับอนุญาต เว้นแต่เปิดใช้งาน DM queries
