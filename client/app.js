@@ -2524,6 +2524,17 @@ function applyRoleUI(profile) {
   const botTeacherNote = document.getElementById('botTeacherScheduleNote');
   const todayRoomBadge = document.getElementById('todayRoomBadge');
 
+  // Dashboard Role Elements
+  const dashBannerBadge = document.getElementById('dashBannerBadge');
+  const dashBannerTitle = document.getElementById('dashBannerTitle');
+  const dashBannerSubtitle = document.getElementById('dashBannerSubtitle');
+  const adminDashBannerActions = document.getElementById('adminDashBannerActions');
+  const teacherDashBannerActions = document.getElementById('teacherDashBannerActions');
+  const kpiTotalStudentsSub = document.getElementById('kpiTotalStudentsSub');
+  const adminGradeBarCard = document.getElementById('adminGradeBarCard');
+  const teacherDashboardFocus = document.getElementById('teacherDashboardFocus');
+  const adminIntelligenceRow = document.getElementById('adminIntelligenceRow');
+
   if (!isAdmin) {
     // รวมเมนูมาเข้าแถวสด + ขาดแถว เป็นเมนูเดียวสำหรับครู
     if (sidebarNavToday) sidebarNavToday.classList.remove('hidden');
@@ -2536,6 +2547,18 @@ function applyRoleUI(profile) {
       mobileBottomNavGrid.classList.remove('grid-cols-5');
       mobileBottomNavGrid.classList.add('grid-cols-4');
     }
+
+    // ปรับ Dashboard ให้เป็นมุมมองเฉพาะห้องของครูที่ปรึกษา
+    const roomLabel = rooms.join(', ') || 'ห้องที่ปรึกษา';
+    if (dashBannerBadge) dashBannerBadge.textContent = 'แดชบอร์ดประจำห้องที่ปรึกษา';
+    if (dashBannerTitle) dashBannerTitle.textContent = `ห้อง ${roomLabel}`;
+    if (dashBannerSubtitle) dashBannerSubtitle.textContent = 'สรุปผลการเข้าแถวและรายชื่อนักเรียนที่ต้องดูแลเป็นพิเศษเฉพาะห้องของคุณ';
+    if (adminDashBannerActions) adminDashBannerActions.classList.add('hidden');
+    if (teacherDashBannerActions) teacherDashBannerActions.classList.remove('hidden');
+    if (kpiTotalStudentsSub) kpiTotalStudentsSub.textContent = `เฉพาะห้อง ${roomLabel}`;
+    if (adminGradeBarCard) adminGradeBarCard.classList.add('hidden');
+    if (adminIntelligenceRow) adminIntelligenceRow.classList.add('hidden');
+    if (teacherDashboardFocus) teacherDashboardFocus.classList.remove('hidden');
 
     if (btnRefresh) btnRefresh.classList.add('hidden');
     if (btnCheckNow) btnCheckNow.classList.add('hidden');
@@ -2554,13 +2577,15 @@ function applyRoleUI(profile) {
     if (botTeacherNote) botTeacherNote.classList.remove('hidden');
 
     if (todayRoomBadge) {
-      todayRoomBadge.textContent = rooms.length > 0 ? `(${rooms.join(', ')})` : '';
+      todayRoomBadge.textContent = rooms.length > 0 ? `(${roomLabel})` : '';
     }
 
     const topSubtitle = document.getElementById('topBarSubtitle');
     if (topSubtitle) {
-      topSubtitle.textContent = `แดชบอร์ดเฉพาะห้องที่ปรึกษา (${rooms.join(', ')})`;
+      topSubtitle.textContent = `แดชบอร์ดเฉพาะห้องที่ปรึกษา (${roomLabel})`;
     }
+
+    loadTeacherDashboardLists();
   } else {
     if (sidebarNavToday) sidebarNavToday.classList.add('hidden');
     if (sidebarNavLive) sidebarNavLive.classList.remove('hidden');
@@ -2570,6 +2595,100 @@ function applyRoleUI(profile) {
     if (mobileNavAbsent) mobileNavAbsent.classList.remove('hidden');
     if (botAdminSection) botAdminSection.classList.remove('hidden');
     if (botTeacherNote) botTeacherNote.classList.add('hidden');
+    if (adminDashBannerActions) adminDashBannerActions.classList.remove('hidden');
+    if (teacherDashBannerActions) teacherDashBannerActions.classList.add('hidden');
+    if (adminGradeBarCard) adminGradeBarCard.classList.remove('hidden');
+    if (adminIntelligenceRow) adminIntelligenceRow.classList.remove('hidden');
+    if (teacherDashboardFocus) teacherDashboardFocus.classList.add('hidden');
+  }
+}
+
+async function loadTeacherDashboardLists() {
+  if (!currentUserProfile || currentUserProfile.role !== 'teacher') return;
+  const riskEl = document.getElementById('teacherRiskStudentsList');
+  const goodEl = document.getElementById('teacherGoodStudentsList');
+  if (!riskEl && !goodEl) return;
+
+  try {
+    const res = await window.authFetch('/api/students?limit=200');
+    const json = await res.json();
+    const list = json.success ? (json.data || []) : [];
+
+    if (riskEl) {
+      const riskStudents = [...list]
+        .filter(s => (Number(s.percentage) || 0) < 80)
+        .sort((a, b) => (Number(a.percentage) || 0) - (Number(b.percentage) || 0))
+        .slice(0, 6);
+
+      if (riskStudents.length === 0) {
+        riskEl.innerHTML = `
+          <div class="flex flex-col items-center justify-center py-8 text-center text-emerald-600">
+            <div class="w-10 h-10 rounded-full bg-emerald-50 flex items-center justify-center mb-2">
+              <i data-lucide="check-circle-2" class="w-5 h-5"></i>
+            </div>
+            <div class="text-xs font-bold">ไม่มีนักเรียนเสี่ยงตกเกณฑ์</div>
+            <div class="text-[11px] text-slate-400 mt-0.5">นักเรียนทุกคนผ่านเกณฑ์ 80% ขึ้นไป</div>
+          </div>
+        `;
+      } else {
+        riskEl.innerHTML = riskStudents.map((s, idx) => {
+          const pct = clampPct(s.percentage);
+          const isDanger = pct < 60;
+          const badgeCls = isDanger ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-amber-50 text-amber-700 border-amber-200';
+          const barCls = isDanger ? 'bg-rose-500' : 'bg-amber-500';
+          return `
+            <div class="p-3 rounded-2xl border border-slate-100 bg-slate-50/70 space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="font-bold text-slate-800 text-xs truncate">${idx + 1}. ${escapeHtml(s.name)}</div>
+                  <div class="text-[10px] text-slate-500">รหัส ${escapeHtml(s.studentId || '-')} • เข้า ${escapeHtml(s.attended ?? 0)} / ขาด ${escapeHtml(s.absent ?? 0)}</div>
+                </div>
+                <span class="shrink-0 px-2 py-0.5 rounded-full text-[11px] font-bold font-mono border ${badgeCls}">${pct}%</span>
+              </div>
+              <div class="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                <div class="h-full ${barCls} rounded-full" style="width:${pct}%;"></div>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+    }
+
+    if (goodEl) {
+      const goodStudents = [...list]
+        .filter(s => (Number(s.percentage) || 0) >= 80)
+        .sort((a, b) => (Number(b.percentage) || 0) - (Number(a.percentage) || 0))
+        .slice(0, 6);
+
+      if (goodStudents.length === 0) {
+        goodEl.innerHTML = `
+          <div class="flex flex-col items-center justify-center py-8 text-center text-slate-400">
+            <div class="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center mb-2">
+              <i data-lucide="users" class="w-5 h-5 text-slate-400"></i>
+            </div>
+            <div class="text-xs font-semibold text-slate-600">ยังไม่มีนักเรียนถึงเกณฑ์ 80%</div>
+            <div class="text-[11px] text-slate-400 mt-0.5">ติดตามการเข้าแถวอย่างต่อเนื่อง</div>
+          </div>
+        `;
+      } else {
+        goodEl.innerHTML = goodStudents.map((s, idx) => {
+          const pct = clampPct(s.percentage);
+          return `
+            <div class="p-3 rounded-2xl border border-emerald-100 bg-emerald-50/40 flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="font-bold text-slate-800 text-xs truncate">${idx + 1}. ${escapeHtml(s.name)}</div>
+                <div class="text-[10px] text-slate-500">รหัส ${escapeHtml(s.studentId || '-')} • เข้า ${escapeHtml(s.attended ?? 0)} ครั้ง</div>
+              </div>
+              <span class="shrink-0 px-2.5 py-0.5 rounded-full text-[11px] font-bold font-mono bg-emerald-100 text-emerald-800 border border-emerald-200">${pct}%</span>
+            </div>
+          `;
+        }).join('');
+      }
+    }
+
+    if (window.lucide) lucide.createIcons();
+  } catch (err) {
+    console.error('Error loading teacher dashboard lists:', err);
   }
 }
 
@@ -2591,13 +2710,25 @@ function setupTodayView() {
     if (absentBox) absentBox.classList.toggle('hidden', tab !== 'absent');
     if (tabPresent) {
       tabPresent.className = tab === 'present'
-        ? 'flex-1 sm:flex-none px-4 py-2 rounded-lg text-xs font-bold bg-emerald-600 text-white shadow-xs transition cursor-pointer'
-        : 'flex-1 sm:flex-none px-4 py-2 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition cursor-pointer';
+        ? 'px-3.5 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 text-white shadow-xs transition flex items-center justify-center space-x-1.5 cursor-pointer'
+        : 'px-3.5 py-2.5 rounded-xl text-xs font-bold text-slate-600 hover:text-slate-900 transition flex items-center justify-center space-x-1.5 cursor-pointer';
     }
     if (tabAbsent) {
       tabAbsent.className = tab === 'absent'
-        ? 'flex-1 sm:flex-none px-4 py-2 rounded-lg text-xs font-bold bg-rose-600 text-white shadow-xs transition cursor-pointer'
-        : 'flex-1 sm:flex-none px-4 py-2 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition cursor-pointer';
+        ? 'px-3.5 py-2.5 rounded-xl text-xs font-bold bg-rose-600 text-white shadow-xs transition flex items-center justify-center space-x-1.5 cursor-pointer'
+        : 'px-3.5 py-2.5 rounded-xl text-xs font-bold text-slate-600 hover:text-slate-900 transition flex items-center justify-center space-x-1.5 cursor-pointer';
+    }
+    const pBadge = document.getElementById('todayTabPresentNum');
+    const aBadge = document.getElementById('todayTabAbsentNum');
+    if (pBadge) {
+      pBadge.className = tab === 'present'
+        ? 'px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-white/25 text-white'
+        : 'px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-slate-200 text-slate-700';
+    }
+    if (aBadge) {
+      aBadge.className = tab === 'absent'
+        ? 'px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-white/25 text-white'
+        : 'px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-slate-200 text-slate-700';
     }
   };
 
@@ -2649,10 +2780,16 @@ async function loadTodayView() {
     if (elTotal) elTotal.textContent = total.toLocaleString();
     if (elPresent) elPresent.textContent = presentCount.toLocaleString();
     if (elAbsent) elAbsent.textContent = absentCount.toLocaleString();
-    if (elPresentPct) elPresentPct.textContent = `${presentPct}%`;
-    if (elAbsentPct) elAbsentPct.textContent = `${absentPct}%`;
+    if (elPresentPct) elPresentPct.textContent = `(${presentPct}%)`;
+    if (elAbsentPct) elAbsentPct.textContent = `(${absentPct}%)`;
     if (elTabP) elTabP.textContent = presentCount;
     if (elTabA) elTabA.textContent = absentCount;
+
+    const rateBadge = document.getElementById('todayRateBadge');
+    const progressBar = document.getElementById('todayProgressBar');
+    if (rateBadge) rateBadge.textContent = `${presentPct}%`;
+    if (progressBar) progressBar.style.width = `${presentPct}%`;
+
     if (elDate) {
       const dateLabel = liveJson.date || absentJson.date || 'วันนี้';
       elDate.textContent = `ประจำวันที่ ${dateLabel} • อัปเดตอัตโนมัติ`;
@@ -2677,15 +2814,31 @@ function renderTodayLists(query = '') {
       (s.studentId || '').toLowerCase().includes(q)
     );
     if (filtered.length === 0) {
-      presentBox.innerHTML = '<div class="col-span-full text-center py-8 text-xs text-slate-400 bg-slate-50 rounded-2xl border border-dashed border-slate-200">ยังไม่มีรายการมาเข้าแถว</div>';
+      presentBox.innerHTML = `
+        <div class="col-span-full flex flex-col items-center justify-center py-10 px-4 text-center bg-slate-50/70 rounded-2xl border border-dashed border-slate-200">
+          <div class="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mb-2.5">
+            <i data-lucide="inbox" class="w-6 h-6 stroke-[1.75]"></i>
+          </div>
+          <div class="text-xs sm:text-sm font-bold text-slate-700">ยังไม่มีรายการมาเข้าแถววันนี้</div>
+          <p class="text-[11px] text-slate-400 mt-0.5">เมื่อนักเรียนสแกนเข้าแถว รายชื่อจะปรากฏที่นี่อัตโนมัติ</p>
+        </div>
+      `;
     } else {
       presentBox.innerHTML = filtered.map((s, idx) => `
-        <div class="p-3.5 rounded-2xl border border-emerald-200/80 bg-emerald-50/30 flex items-center justify-between gap-2">
-          <div class="min-w-0">
-            <div class="font-bold text-slate-800 text-xs sm:text-sm truncate">${idx + 1}. ${escapeHtml(s.studentName)}</div>
-            <div class="text-[11px] text-slate-500 mt-0.5">รหัส ${escapeHtml(s.studentId || '-')} • ครู: ${escapeHtml(s.teacherName || '-')}</div>
+        <div class="p-3.5 rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-emerald-50/50 to-white hover:shadow-sm transition flex items-center justify-between gap-3">
+          <div class="flex items-center space-x-3 min-w-0">
+            <div class="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 font-black text-xs flex items-center justify-center shrink-0">
+              ${idx + 1}
+            </div>
+            <div class="min-w-0">
+              <div class="font-bold text-slate-800 text-xs sm:text-sm truncate">${escapeHtml(s.studentName)}</div>
+              <div class="text-[11px] text-slate-500 mt-0.5 truncate">รหัส ${escapeHtml(s.studentId || '-')} • ครู: ${escapeHtml(s.teacherName || '-')}</div>
+            </div>
           </div>
-          <span class="shrink-0 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold font-mono">${escapeHtml(s.time || 'มาแล้ว')}</span>
+          <span class="shrink-0 inline-flex items-center space-x-1 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold font-mono">
+            <i data-lucide="clock" class="w-3 h-3"></i>
+            <span>${escapeHtml(s.time || 'มาแล้ว')}</span>
+          </span>
         </div>
       `).join('');
     }
@@ -2698,19 +2851,40 @@ function renderTodayLists(query = '') {
       (s.studentId || '').toLowerCase().includes(q)
     );
     if (filtered.length === 0) {
-      absentBox.innerHTML = '<div class="col-span-full text-center py-8 text-xs text-emerald-600 font-semibold bg-emerald-50 rounded-2xl border border-emerald-200">👏 ยอดเยี่ยม! ไม่มีนักเรียนขาดแถววันนี้</div>';
-    } else {
-      absentBox.innerHTML = filtered.map((s, idx) => `
-        <div class="p-3.5 rounded-2xl border border-rose-200/80 bg-rose-50/30 flex items-center justify-between gap-2">
-          <div class="min-w-0">
-            <div class="font-bold text-slate-800 text-xs sm:text-sm truncate">${idx + 1}. ${escapeHtml(s.name)}</div>
-            <div class="text-[11px] text-slate-500 mt-0.5">รหัส ${escapeHtml(s.studentId || '-')} • สะสม ${escapeHtml(s.percentage ?? '-')}%</div>
+      absentBox.innerHTML = `
+        <div class="col-span-full flex flex-col items-center justify-center py-10 px-4 text-center bg-emerald-50/70 rounded-2xl border border-emerald-200">
+          <div class="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center mb-2.5">
+            <i data-lucide="check-circle-2" class="w-6 h-6 stroke-[2]"></i>
           </div>
-          <span class="shrink-0 px-2.5 py-1 rounded-full bg-rose-100 text-rose-700 text-[11px] font-bold">ขาดแถว</span>
+          <div class="text-xs sm:text-sm font-bold text-emerald-800">มาเข้าแถวครบทุกคนแล้ว</div>
+          <p class="text-[11px] text-emerald-600/80 mt-0.5">ไม่มีนักเรียนขาดแถวในวันนี้</p>
         </div>
-      `).join('');
+      `;
+    } else {
+      absentBox.innerHTML = filtered.map((s, idx) => {
+        const pct = clampPct(s.percentage);
+        return `
+          <div class="p-3.5 rounded-2xl border border-rose-200/80 bg-gradient-to-br from-rose-50/50 to-white hover:shadow-sm transition flex items-center justify-between gap-3">
+            <div class="flex items-center space-x-3 min-w-0">
+              <div class="w-9 h-9 rounded-xl bg-rose-100 text-rose-700 font-black text-xs flex items-center justify-center shrink-0">
+                ${idx + 1}
+              </div>
+              <div class="min-w-0">
+                <div class="font-bold text-slate-800 text-xs sm:text-sm truncate">${escapeHtml(s.name)}</div>
+                <div class="text-[11px] text-slate-500 mt-0.5 truncate">รหัส ${escapeHtml(s.studentId || '-')} • สะสม <span class="font-semibold text-slate-700">${pct}%</span></div>
+              </div>
+            </div>
+            <span class="shrink-0 inline-flex items-center space-x-1 px-2.5 py-1 rounded-full bg-rose-100 text-rose-700 text-[11px] font-bold">
+              <i data-lucide="user-x" class="w-3 h-3"></i>
+              <span>ขาดแถว</span>
+            </span>
+          </div>
+        `;
+      }).join('');
     }
   }
+
+  if (window.lucide) lucide.createIcons();
 }
 
 async function runOnboardingFlow() {
