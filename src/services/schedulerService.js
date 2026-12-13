@@ -42,7 +42,7 @@ export async function checkAndSendAlerts(force = false) {
   try {
     const { timeStr, dateStr } = getCurrentThaiTime();
     const data = await getBotData();
-    const bots = (data.bots || []).filter(b => b.enabled);
+    const bots = (data.bots || []).filter(b => b.enabled && String(b.targetGroupId || '').trim().length > 0);
 
     if (bots.length === 0) return [];
 

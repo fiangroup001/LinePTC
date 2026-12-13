@@ -11,7 +11,8 @@ import {
   createOverviewCard,
   createHelpCard
 } from '../templates/flexCards.js';
-import { recordKnownGroup } from '../services/botConfigService.js';
+import { recordKnownGroup, getBotData, upsertBot } from '../services/botConfigService.js';
+import { normalizeClassroomName } from '../services/userProfileService.js';
 import { requireAuth } from '../middleware/auth.js';
 
 const router = express.Router();
@@ -57,6 +58,49 @@ async function handleEvent(event) {
   }
 
   try {
+    // ตรวจสอบคำสั่งผูกกลุ่ม LINE กับห้องเรียนอัตโนมัติ (เช่น "ผูกห้อง ชทค.3/1")
+    const bindMatch = userText.match(/^ผูกห้อง\s+(.+)$/i);
+    if (bindMatch) {
+      if (!event.source || !event.source.groupId) {
+        return client.replyMessage({
+          replyToken,
+          messages: [{ type: 'text', text: 'คำสั่งนี้ใช้ได้เฉพาะในกลุ่ม LINE เท่านั้นครับ' }]
+        });
+      }
+      const requestedRoom = bindMatch[1].trim();
+      const targetNorm = normalizeClassroomName(requestedRoom);
+      const botData = await getBotData();
+      const matchedBots = (botData.bots || []).filter(
+        b => normalizeClassroomName(b.classroom) === targetNorm
+      );
+
+      if (matchedBots.length === 0) {
+        return client.replyMessage({
+          replyToken,
+          messages: [
+            {
+              type: 'text',
+              text: `ไม่พบบอตของห้อง "${requestedRoom}" ในระบบครับ\nกรุณาให้แอดมินหรือครูที่ปรึกษาสร้างบอตของห้องนี้ในหน้าเว็บก่อน หรือคัดลอก Group ID นี้ไปวาง:\n${event.source.groupId}`
+            }
+          ]
+        });
+      }
+
+      for (const b of matchedBots) {
+        await upsertBot({ ...b, targetGroupId: event.source.groupId, enabled: true });
+      }
+
+      return client.replyMessage({
+        replyToken,
+        messages: [
+          {
+            type: 'text',
+            text: `ผูกกลุ่มสำเร็จ! บอตห้อง ${matchedBots[0].classroom} เชื่อมต่อกับกลุ่มนี้เรียบร้อยแล้ว\nระบบจะส่งรายงานเข้าแถวอัตโนมัติเวลา ${matchedBots[0].time || '08:30'} น. ทุกวันทำการครับ`
+          }
+        ]
+      });
+    }
+
     // ตรวจสอบคำสั่งถาม Group ID ในกลุ่ม LINE
     if (/^(group\s*id|ไอดีกลุ่ม|รหัสกลุ่ม|id\s*กลุ่ม|กลุ่ม\s*id)$/i.test(userText)) {
       if (event.source && event.source.groupId) {

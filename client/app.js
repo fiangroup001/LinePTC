@@ -38,6 +38,7 @@ const pageSize = 30;
 let statusPieChartInstance = null;
 let gradeBarChartInstance = null;
 let cachedBots = [];
+let knownGroupsList = [];
 let selectedBotIds = new Set();
 let currentUserProfile = null;
 let adminUsersCache = [];
@@ -1232,6 +1233,7 @@ async function loadBots() {
     if (!result.success) return;
 
     cachedBots = result.data.bots || [];
+    knownGroupsList = result.data.knownGroups || [];
     const botTotalEl = document.getElementById('botTotalCount');
     if (botTotalEl) botTotalEl.innerText = cachedBots.length.toLocaleString();
 
@@ -1730,6 +1732,22 @@ async function openBotModal(botId = null) {
   if (tokenInput) {
     tokenInput.value = '';
     tokenInput.type = 'password';
+  }
+
+  const knownWrap = document.getElementById('knownGroupsWrap');
+  const knownSelect = document.getElementById('modalKnownGroupsSelect');
+  if (knownWrap && knownSelect) {
+    if (knownGroupsList.length > 0) {
+      knownWrap.classList.remove('hidden');
+      knownSelect.innerHTML = `<option value="">-- เลือกจากกลุ่มที่บอตตรวจพบ (${knownGroupsList.length}) --</option>` +
+        knownGroupsList.map(g => `<option value="${escapeHtml(g.groupId)}">${escapeHtml(g.groupName || g.groupId)} (${escapeHtml(g.groupId.slice(0, 10))}...)</option>`).join('');
+      knownSelect.onchange = () => {
+        const gInput = document.getElementById('modalGroupId');
+        if (gInput && knownSelect.value) gInput.value = knownSelect.value;
+      };
+    } else {
+      knownWrap.classList.add('hidden');
+    }
   }
 
   if (botId) {
