@@ -128,6 +128,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   applyRoleUI(currentUserProfile);
   setupEventListeners();
+  setupMobileDrawer();
+  setupBotFilterControls();
   setupTodayView();
   setupAdminUsersView();
 
@@ -466,6 +468,12 @@ function setupEventListeners() {
 
     if (action === 'switch-view') {
       const view = actionEl.dataset.view;
+      if (view) switchView(view);
+    } else if (action === 'open-mobile-drawer') {
+      openMobileDrawer();
+    } else if (action === 'drawer-switch-view') {
+      const view = actionEl.dataset.view;
+      closeMobileDrawer();
       if (view) switchView(view);
     } else if (action === 'toggle-bot' && botId) {
       toggleBotStatus(botId);
@@ -1120,9 +1128,8 @@ async function loadAbsentList(classroomFilter = '') {
  */
 
 async function loadBots() {
-  const tbody = document.getElementById('botTableBody');
   const mobileContainer = document.getElementById('botCardsContainer');
-  if (!tbody && !mobileContainer) return;
+  if (!mobileContainer) return;
 
   try {
     const res = await window.authFetch('/api/bots');
@@ -1139,218 +1146,231 @@ async function loadBots() {
       if (!currentIds.has(id)) selectedBotIds.delete(id);
     }
 
-    if (cachedBots.length === 0) {
-      const emptyHtml = `
-        <div class="max-w-xs mx-auto py-12 text-center space-y-2 text-slate-400">
-          <i data-lucide="bot" class="w-8 h-8 text-slate-300 mx-auto"></i>
-          <div class="font-medium text-slate-600 text-xs sm:text-sm">ยังไม่มีการตั้งค่าบอตแจ้งเตือนกลุ่ม</div>
-          <p class="text-[11px] text-slate-400">กดปุ่ม "+ เพิ่มบอต" ด้านบนเพื่อเริ่มสร้างการแจ้งเตือน</p>
+    renderBots();
+  } catch (err) {
+    console.error('Error loading bots:', err);
+  }
+}
+
+function getBotGradeCategory(classroom) {
+  if (!classroom || classroom === 'ทั้งหมด') return 'ภาพรวมทั้งวิทยาลัย';
+  const found = (allClassesList || []).find(c => c.classroom === classroom);
+  if (found && found.gradeLevel) return found.gradeLevel;
+  const def = DEFAULT_CLASSROOMS.find(c => c.classroom === classroom);
+  if (def && def.gradeLevel) return def.gradeLevel;
+  if (/^(ช|ปวช)/.test(classroom)) {
+    if (classroom.includes('1/')) return 'ปวช.1';
+    if (classroom.includes('2/')) return 'ปวช.2';
+    if (classroom.includes('3/')) return 'ปวช.3';
+  }
+  if (/^(ท|ส|ปวส)/.test(classroom)) {
+    if (classroom.includes('1/')) return 'ปวส.1';
+    if (classroom.includes('2/')) return 'ปวส.2';
+  }
+  return 'อื่นๆ';
+}
+
+function setupBotFilterControls() {
+  const searchEl = document.getElementById('botSearchInput');
+  const gradeEl = document.getElementById('botGradeFilter');
+  const statusEl = document.getElementById('botStatusFilter');
+
+  if (searchEl) searchEl.addEventListener('input', () => renderBots());
+  if (gradeEl) gradeEl.addEventListener('change', () => renderBots());
+  if (statusEl) statusEl.addEventListener('change', () => renderBots());
+}
+
+function buildBotCardHtml(b, isAdmin) {
+  let rawType = b.alertType || 'present_absent';
+  if (rawType.includes('|')) rawType = rawType.split('|')[0];
+
+  let typeText = 'มา + ไม่มา';
+  if (rawType === 'absent_danger') typeText = 'ไม่มา + ตกเกณฑ์';
+  else if (rawType === 'all') typeText = 'ครบทุกเรื่อง';
+  else if (rawType === 'present_only') typeText = 'มาแถวเท่านั้น';
+  else if (rawType === 'absent_only') typeText = 'ขาดแถวเท่านั้น';
+  else if (rawType === 'danger_only') typeText = 'ตกเกณฑ์เท่านั้น';
+
+  let modeText = 'เรียลไทม์ (+1)';
+  if (b.calcMode === 'daily_focus') modeText = 'เฉพาะวันนี้';
+  else if (b.calcMode === 'official_note') modeText = 'ข้อมูลหลัก';
+
+  const isChecked = isAdmin && selectedBotIds.has(b.id);
+  const safeBotId = escapeHtml(b.id);
+  const roomLabel = b.classroom === 'ทั้งหมด' ? 'ทั้งวิทยาลัย' : `ห้อง ${escapeHtml(b.classroom)}`;
+  const roomBadgeClass = b.classroom === 'ทั้งหมด'
+    ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+    : 'bg-blue-50 text-blue-700 border-blue-100';
+
+  const checkboxHtml = isAdmin ? `
+    <input type="checkbox" class="bot-row-check rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 w-4 h-4 mt-0.5 cursor-pointer shrink-0"
+      value="${safeBotId}" data-action="select-bot" data-bot-id="${safeBotId}" ${isChecked ? 'checked' : ''}>
+  ` : '';
+
+  return `
+    <div class="bg-white p-3.5 sm:p-4 rounded-2xl border ${isChecked ? 'border-indigo-300 ring-2 ring-indigo-200/50 bg-indigo-50/20' : 'border-slate-200'} shadow-2xs space-y-3 hover:border-slate-300 transition">
+      <div class="flex items-start justify-between gap-2">
+        <div class="flex items-start space-x-2.5 min-w-0">
+          ${checkboxHtml}
+          <div class="min-w-0">
+            <div class="font-bold text-slate-800 text-xs sm:text-sm truncate">${escapeHtml(b.name)}</div>
+            <div class="flex flex-wrap items-center gap-1.5 mt-1 text-[11px]">
+              <span class="inline-flex items-center space-x-1 font-bold px-2 py-0.5 rounded-md border text-[10px] ${roomBadgeClass}">
+                <i data-lucide="school" class="w-3 h-3 shrink-0"></i>
+                <span>${roomLabel}</span>
+              </span>
+              <span class="inline-flex items-center space-x-1 text-slate-500 font-mono text-[10px]">
+                <i data-lucide="clock" class="w-3 h-3 text-slate-400"></i>
+                <span>${escapeHtml(b.time || '08:30')} น.</span>
+              </span>
+            </div>
+          </div>
+        </div>
+        <div class="shrink-0">
+          ${b.enabled ? `
+            <button type="button" data-action="toggle-bot" data-bot-id="${safeBotId}" class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 inline-flex items-center space-x-1 active:scale-95 transition cursor-pointer">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+              <span>เปิด</span>
+            </button>
+          ` : `
+            <button type="button" data-action="toggle-bot" data-bot-id="${safeBotId}" class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200 inline-flex items-center space-x-1 active:scale-95 transition cursor-pointer">
+              <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
+              <span>ปิด</span>
+            </button>
+          `}
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2 text-[10px] bg-slate-50 p-2.5 rounded-xl border border-slate-100">
+        <div>
+          <span class="text-slate-400 block mb-0.5">รูปแบบรายงาน:</span>
+          <span class="font-semibold text-slate-700">${typeText}</span>
+        </div>
+        <div>
+          <span class="text-slate-400 block mb-0.5">การคำนวณ:</span>
+          <span class="font-semibold text-blue-600">${modeText}</span>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
+        <button type="button" data-action="check-quota" data-bot-id="${safeBotId}" class="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl font-medium text-[11px] flex items-center space-x-1 active:scale-95 transition cursor-pointer">
+          <i data-lucide="bar-chart-2" class="w-3 h-3"></i>
+          <span>โควตา</span>
+        </button>
+        <div class="flex items-center space-x-1">
+          <button type="button" data-action="test-bot" data-bot-id="${safeBotId}" class="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[11px] font-medium flex items-center space-x-1 shadow-xs active:scale-95 transition cursor-pointer" title="ส่งทดสอบ">
+            <i data-lucide="send" class="w-3 h-3"></i>
+            <span>ส่งทดสอบ</span>
+          </button>
+          <button type="button" data-action="edit-bot" data-bot-id="${safeBotId}" class="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-xl transition active:scale-95 cursor-pointer" title="แก้ไข">
+            <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
+          </button>
+          <button type="button" data-action="delete-bot" data-bot-id="${safeBotId}" class="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition active:scale-95 cursor-pointer" title="ลบ">
+            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderBots() {
+  const mobileContainer = document.getElementById('botCardsContainer');
+  if (!mobileContainer) return;
+
+  const isAdmin = currentUserProfile?.role === 'admin';
+
+  if (cachedBots.length === 0) {
+    mobileContainer.innerHTML = `
+      <div class="col-span-full max-w-xs mx-auto py-12 text-center space-y-2 text-slate-400">
+        <i data-lucide="bell-ring" class="w-8 h-8 text-slate-300 mx-auto"></i>
+        <div class="font-medium text-slate-600 text-xs sm:text-sm">ยังไม่มีการตั้งค่าบอตแจ้งเตือนกลุ่ม</div>
+        <p class="text-[11px] text-slate-400">กดปุ่ม "+ เพิ่มบอตห้องใหม่" ด้านบนเพื่อเริ่มสร้างการแจ้งเตือน</p>
+      </div>
+    `;
+    updateBulkToolbar();
+    if (window.lucide) lucide.createIcons();
+    return;
+  }
+
+  let botsToRender = [...cachedBots];
+
+  if (isAdmin) {
+    const query = (document.getElementById('botSearchInput')?.value || '').trim().toLowerCase();
+    const gradeFilterVal = document.getElementById('botGradeFilter')?.value || 'all';
+    const statusFilterVal = document.getElementById('botStatusFilter')?.value || 'all';
+
+    botsToRender = botsToRender.filter(b => {
+      if (query) {
+        const hay = `${b.name || ''} ${b.classroom || ''} ${getBotGradeCategory(b.classroom)}`.toLowerCase();
+        if (!hay.includes(query)) return false;
+      }
+      if (gradeFilterVal !== 'all') {
+        if (getBotGradeCategory(b.classroom) !== gradeFilterVal) return false;
+      }
+      if (statusFilterVal === 'active' && !b.enabled) return false;
+      if (statusFilterVal === 'paused' && b.enabled) return false;
+      return true;
+    });
+
+    if (botsToRender.length === 0) {
+      mobileContainer.innerHTML = `
+        <div class="col-span-full py-12 text-center space-y-2 text-slate-400 bg-white rounded-2xl border border-dashed border-slate-200">
+          <i data-lucide="search-x" class="w-8 h-8 text-slate-300 mx-auto"></i>
+          <div class="font-medium text-slate-600 text-xs sm:text-sm">ไม่พบบอตที่ตรงกับตัวกรอง</div>
         </div>
       `;
-      if (tbody) tbody.innerHTML = `<tr><td colspan="8">${emptyHtml}</td></tr>`;
-      if (mobileContainer) mobileContainer.innerHTML = emptyHtml;
       updateBulkToolbar();
       if (window.lucide) lucide.createIcons();
       return;
     }
 
-    // Render Desktop Table
-    if (tbody) {
-      tbody.innerHTML = cachedBots.map(b => {
-        let rawType = b.alertType || 'present_absent';
-        if (rawType.includes('|')) rawType = rawType.split('|')[0];
+    const groupOrder = ['ภาพรวมทั้งวิทยาลัย', 'ปวช.1', 'ปวช.2', 'ปวช.3', 'ปวส.1', 'ปวส.2', 'อื่นๆ'];
+    const grouped = new Map();
+    groupOrder.forEach(g => grouped.set(g, []));
+    botsToRender.forEach(b => {
+      const cat = getBotGradeCategory(b.classroom);
+      if (!grouped.has(cat)) grouped.set(cat, []);
+      grouped.get(cat).push(b);
+    });
 
-        let typeBadge = '<span class="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-blue-50 text-blue-700 border border-blue-100">มา + ไม่มา</span>';
-        if (rawType === 'absent_danger') {
-          typeBadge = '<span class="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-100">ไม่มา + ตกเกณฑ์</span>';
-        } else if (rawType === 'all') {
-          typeBadge = '<span class="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-100">ครบทุกเรื่อง</span>';
-        } else if (rawType === 'present_only') {
-          typeBadge = '<span class="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-100">มาแถวเท่านั้น</span>';
-        } else if (rawType === 'absent_only') {
-          typeBadge = '<span class="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-rose-50 text-rose-700 border border-rose-100">ขาดแถวเท่านั้น</span>';
-        } else if (rawType === 'danger_only') {
-          typeBadge = '<span class="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-amber-50 text-amber-700 border border-amber-100">ตกเกณฑ์เท่านั้น</span>';
-        }
+    const sectionsHtml = [];
+    for (const [groupName, items] of grouped.entries()) {
+      if (items.length === 0) continue;
+      items.sort((a, b) => String(a.classroom || '').localeCompare(String(b.classroom || ''), 'th'));
+      const activeCount = items.filter(i => i.enabled).length;
+      const groupIcon = groupName === 'ภาพรวมทั้งวิทยาลัย' ? 'building-2' : 'layers';
+      const badgeTone = groupName === 'ภาพรวมทั้งวิทยาลัย'
+        ? 'bg-indigo-100 text-indigo-700 border-indigo-200'
+        : 'bg-slate-100 text-slate-700 border-slate-200';
 
-        // โหมดการคำนวณ / รูปแบบสถิติ
-        let modeBadge = '<span class="inline-flex items-center space-x-1 px-2 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 mt-1">เรียลไทม์ (+1)</span>';
-        if (b.calcMode === 'daily_focus') {
-          modeBadge = '<span class="inline-flex items-center space-x-1 px-2 py-0.5 rounded text-[10px] font-bold bg-teal-50 text-teal-700 border border-teal-200 mt-1">เฉพาะวันนี้</span>';
-        } else if (b.calcMode === 'official_note') {
-          modeBadge = '<span class="inline-flex items-center space-x-1 px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 mt-1">ตามข้อมูลหลัก</span>';
-        }
-
-        const safeBotId = escapeHtml(b.id);
-        const safeGroupIdPreview = escapeHtml(b.targetGroupId ? b.targetGroupId.substring(0, 12) + '...' : '-');
-
-        const statusToggle = b.enabled 
-          ? `
-            <button type="button" data-action="toggle-bot" data-bot-id="${safeBotId}" title="คลิกเพื่อปิดใช้งาน"
-              class="inline-flex items-center space-x-1 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 hover:bg-emerald-200 transition">
-              <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-              <span>เปิดแจ้งเตือน</span>
-            </button>
-          `
-          : `
-            <button type="button" data-action="toggle-bot" data-bot-id="${safeBotId}" title="คลิกเพื่อเปิดใช้งาน"
-              class="inline-flex items-center space-x-1 px-3 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-500 hover:bg-slate-200 transition">
-              <span class="w-2 h-2 rounded-full bg-slate-400"></span>
-              <span>ปิดใช้งาน</span>
-            </button>
-          `;
-
-        const isChecked = selectedBotIds.has(b.id);
-
-        return `
-          <tr class="hover:bg-slate-50/80 transition border-b border-slate-100 ${isChecked ? 'bg-indigo-50/40' : ''}">
-            <td class="py-3.5 px-3 text-center">
-              <input type="checkbox" class="bot-row-check rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 w-4 h-4 cursor-pointer"
-                value="${safeBotId}" data-action="select-bot" data-bot-id="${safeBotId}" ${isChecked ? 'checked' : ''}>
-            </td>
-            <td class="py-3.5 px-4">
-              <div class="font-bold text-slate-800 text-sm">${escapeHtml(b.name)}</div>
-              <div class="text-[11px] text-slate-400 font-mono flex items-center space-x-1 mt-0.5">
-                <span>Group ID:</span>
-                <span class="bg-slate-100 px-1.5 py-0.5 rounded text-slate-600">${safeGroupIdPreview}</span>
+      sectionsHtml.push(`
+        <div class="col-span-full space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2 bg-white px-4 py-2.5 rounded-2xl border border-slate-200/90 shadow-2xs">
+            <div class="flex items-center space-x-2">
+              <div class="w-7 h-7 rounded-lg ${badgeTone} border flex items-center justify-center shrink-0">
+                <i data-lucide="${groupIcon}" class="w-3.5 h-3.5 stroke-[2]"></i>
               </div>
-            </td>
-            <td class="py-3.5 px-4">
-              <span class="inline-block bg-blue-50 text-blue-700 font-bold px-2.5 py-1 rounded-lg text-xs">
-                ${escapeHtml(b.classroom)}
-              </span>
-            </td>
-            <td class="py-3.5 px-4 text-center font-mono font-bold text-slate-700 text-xs">
-              <span class="bg-slate-100 px-2 py-1 rounded-md">${escapeHtml(b.time)} น.</span>
-            </td>
-            <td class="py-3.5 px-4 text-center">
-              <div class="flex flex-col items-center justify-center">
-                ${typeBadge}
-                ${modeBadge}
-              </div>
-            </td>
-            <td class="py-3.5 px-4 text-center">
-              <button type="button" data-action="check-quota" data-bot-id="${safeBotId}" class="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-lg text-xs font-medium transition flex items-center justify-center space-x-1 mx-auto">
-                <i data-lucide="bar-chart-2" class="w-3.5 h-3.5"></i>
-                <span>เช็คโควตา</span>
-              </button>
-            </td>
-            <td class="py-3.5 px-4 text-center">${statusToggle}</td>
-            <td class="py-3.5 px-4 text-center">
-              <div class="flex items-center justify-center space-x-1.5">
-                <button type="button" data-action="test-bot" data-bot-id="${safeBotId}" title="ยิงแจ้งเตือนเข้ากลุ่ม LINE ทันที" 
-                  class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold transition flex items-center space-x-1.5 shadow-sm shadow-emerald-200">
-                  <i data-lucide="send" class="w-3.5 h-3.5"></i>
-                  <span>ส่งทดสอบทันที</span>
-                </button>
-                <button type="button" data-action="edit-bot" data-bot-id="${safeBotId}" title="แก้ไขการตั้งค่าบอตนี้"
-                  class="p-1.5 text-slate-400 hover:text-blue-600 rounded-xl hover:bg-blue-50 transition">
-                  <i data-lucide="edit-3" class="w-4 h-4"></i>
-                </button>
-                <button type="button" data-action="delete-bot" data-bot-id="${safeBotId}" title="ลบรายการนี้"
-                  class="p-1.5 text-slate-400 hover:text-rose-600 rounded-xl hover:bg-rose-50 transition">
-                  <i data-lucide="trash-2" class="w-4 h-4"></i>
-                </button>
-              </div>
-            </td>
-          </tr>
-        `;
-      }).join('');
-    }
-
-    // Render Mobile Cards View
-    if (mobileContainer) {
-      mobileContainer.innerHTML = cachedBots.map(b => {
-        let rawType = b.alertType || 'present_absent';
-        if (rawType.includes('|')) rawType = rawType.split('|')[0];
-
-        let typeText = 'มา + ไม่มา';
-        if (rawType === 'absent_danger') typeText = 'ไม่มา + ตกเกณฑ์';
-        else if (rawType === 'all') typeText = 'ครบทุกเรื่อง';
-        else if (rawType === 'present_only') typeText = 'มาแถวเท่านั้น';
-        else if (rawType === 'absent_only') typeText = 'ขาดแถวเท่านั้น';
-        else if (rawType === 'danger_only') typeText = 'ตกเกณฑ์เท่านั้น';
-
-        let modeText = 'เรียลไทม์ (+1)';
-        if (b.calcMode === 'daily_focus') modeText = 'เฉพาะวันนี้';
-        else if (b.calcMode === 'official_note') modeText = 'ข้อมูลหลัก';
-
-        const isChecked = selectedBotIds.has(b.id);
-        const safeBotId = escapeHtml(b.id);
-
-        return `
-          <div class="bg-white p-3.5 sm:p-4 rounded-2xl border ${isChecked ? 'border-indigo-300 ring-2 ring-indigo-200/50 bg-indigo-50/20' : 'border-slate-200'} shadow-2xs space-y-3">
-            <!-- Top: Selection, Name, Status -->
-            <div class="flex items-start justify-between gap-2">
-              <div class="flex items-start space-x-2.5 min-w-0">
-                <input type="checkbox" class="bot-row-check rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 w-4 h-4 mt-0.5 cursor-pointer shrink-0"
-                  value="${safeBotId}" data-action="select-bot" data-bot-id="${safeBotId}" ${isChecked ? 'checked' : ''}>
-                <div class="min-w-0">
-                  <div class="font-bold text-slate-800 text-xs sm:text-sm truncate">${escapeHtml(b.name)}</div>
-                  <div class="flex items-center space-x-1.5 mt-0.5 text-[11px]">
-                    <span class="inline-block bg-blue-50 text-blue-700 font-bold px-2 py-0.5 rounded text-[10px]">
-                      ห้อง ${escapeHtml(b.classroom)}
-                    </span>
-                    <span class="text-slate-500 font-mono text-[10px]">(${escapeHtml(b.time)} น.)</span>
-                  </div>
-                </div>
-              </div>
-              <div class="shrink-0">
-                ${b.enabled ? `
-                  <button type="button" data-action="toggle-bot" data-bot-id="${safeBotId}" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 flex items-center space-x-1 active:scale-95 transition">
-                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                    <span>เปิด</span>
-                  </button>
-                ` : `
-                  <button type="button" data-action="toggle-bot" data-bot-id="${safeBotId}" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200 flex items-center space-x-1 active:scale-95 transition">
-                    <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
-                    <span>ปิด</span>
-                  </button>
-                `}
-              </div>
+              <h4 class="font-bold text-xs sm:text-sm text-slate-800">${escapeHtml(groupName)}</h4>
             </div>
-
-            <!-- Details Info Grid -->
-            <div class="grid grid-cols-2 gap-2 text-[10px] bg-slate-50 p-2.5 rounded-xl border border-slate-100">
-              <div>
-                <span class="text-slate-400 block mb-0.5">รูปแบบรายงาน:</span>
-                <span class="font-semibold text-slate-700">${typeText}</span>
-              </div>
-              <div>
-                <span class="text-slate-400 block mb-0.5">การคำนวณ:</span>
-                <span class="font-semibold text-blue-600">${modeText}</span>
-              </div>
-            </div>
-
-            <!-- Action Toolbar for Mobile -->
-            <div class="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
-              <button type="button" data-action="check-quota" data-bot-id="${safeBotId}" class="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl font-medium text-[11px] flex items-center space-x-1 active:scale-95 transition">
-                <i data-lucide="bar-chart-2" class="w-3 h-3"></i>
-                <span>โควตา</span>
-              </button>
-              <div class="flex items-center space-x-1">
-                <button type="button" data-action="test-bot" data-bot-id="${safeBotId}" class="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[11px] font-medium flex items-center space-x-1 shadow-xs active:scale-95 transition" title="ส่งทดสอบ">
-                  <i data-lucide="send" class="w-3 h-3"></i>
-                  <span>ส่งทดสอบ</span>
-                </button>
-                <button type="button" data-action="edit-bot" data-bot-id="${safeBotId}" class="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-xl transition active:scale-95" title="แก้ไข">
-                  <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
-                </button>
-                <button type="button" data-action="delete-bot" data-bot-id="${safeBotId}" class="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition active:scale-95" title="ลบ">
-                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-                </button>
-              </div>
+            <div class="flex items-center space-x-2 text-[11px]">
+              <span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold">เปิด ${activeCount}</span>
+              <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 font-semibold">ทั้งหมด ${items.length} ตัว</span>
             </div>
           </div>
-        `;
-      }).join('');
+          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            ${items.map(b => buildBotCardHtml(b, true)).join('')}
+          </div>
+        </div>
+      `);
     }
-
-    updateBulkToolbar();
-    if (window.lucide) lucide.createIcons();
-  } catch (err) {
-    console.error('Error loading bots:', err);
+    mobileContainer.innerHTML = sectionsHtml.join('');
+  } else {
+    mobileContainer.innerHTML = botsToRender.map(b => buildBotCardHtml(b, false)).join('');
   }
+
+  updateBulkToolbar();
+  if (window.lucide) lucide.createIcons();
 }
 
 /**
@@ -2502,9 +2522,20 @@ function applyRoleUI(profile) {
   }
 
   const adminNav = document.getElementById('sidebarNavAdminUsers');
-  const mobileAdminBtn = document.getElementById('btnMobileAdminUsers');
+  const mobileDrawerAdmin = document.getElementById('mobileDrawerNavAdminUsers');
+  const mobileDrawerProposal = document.getElementById('mobileDrawerNavProposal');
+  const mobileDrawerEmail = document.getElementById('mobileDrawerUserEmail');
+  const mobileDrawerRole = document.getElementById('mobileDrawerRoleBadge');
+
   if (adminNav) adminNav.classList.toggle('hidden', !isAdmin);
-  if (mobileAdminBtn) mobileAdminBtn.classList.toggle('hidden', !isAdmin);
+  if (mobileDrawerAdmin) mobileDrawerAdmin.classList.toggle('hidden', !isAdmin);
+  if (mobileDrawerProposal) mobileDrawerProposal.classList.toggle('hidden', !isAdmin);
+  if (mobileDrawerEmail) mobileDrawerEmail.textContent = profile.email || '';
+  if (mobileDrawerRole) {
+    mobileDrawerRole.textContent = isAdmin
+      ? 'ผู้ดูแลระบบ (Admin)'
+      : `ที่ปรึกษา: ${rooms.join(', ') || 'ยังไม่เลือกห้อง'}`;
+  }
 
   const sidebarNavToday = document.getElementById('sidebarNavToday');
   const sidebarNavLive = document.getElementById('sidebarNavLive');
@@ -2515,10 +2546,14 @@ function applyRoleUI(profile) {
   const mobileBottomNavGrid = document.getElementById('mobileBottomNavGrid');
 
   const btnRefresh = document.getElementById('btnRefresh');
-  const btnCheckNow = document.getElementById('btnCheckAlertsNow');
+  const btnCheckNow = document.getElementById('btnCheckNow');
+  const btnOpenBulkModal = document.getElementById('btnOpenBulkModal');
+  const botSelectAllLabel = document.getElementById('botSelectAllLabel');
+  const bulkActionBar = document.getElementById('bulkActionBar');
+  const botAdminFilterBar = document.getElementById('botAdminFilterBar');
+  const botViewSubtitle = document.getElementById('botViewSubtitle');
   const sidebarProposal = document.getElementById('sidebarNavProposal');
   const sidebarDocsLabel = document.getElementById('sidebarDocsLabel');
-  const mobileProposal = document.getElementById('mobileProposalLink');
   const gradeFilter = document.getElementById('gradeFilter');
   const botAdminSection = document.getElementById('botAdminSettingsSection');
   const botTeacherNote = document.getElementById('botTeacherScheduleNote');
@@ -2562,9 +2597,13 @@ function applyRoleUI(profile) {
 
     if (btnRefresh) btnRefresh.classList.add('hidden');
     if (btnCheckNow) btnCheckNow.classList.add('hidden');
+    if (btnOpenBulkModal) btnOpenBulkModal.classList.add('hidden');
+    if (botSelectAllLabel) botSelectAllLabel.classList.add('hidden');
+    if (bulkActionBar) bulkActionBar.classList.add('hidden');
+    if (botAdminFilterBar) botAdminFilterBar.classList.add('hidden');
+    if (botViewSubtitle) botViewSubtitle.textContent = `จัดการบอตแจ้งเตือนกลุ่ม LINE เฉพาะห้อง ${roomLabel}`;
     if (sidebarProposal) sidebarProposal.classList.add('hidden');
     if (sidebarDocsLabel) sidebarDocsLabel.classList.add('hidden');
-    if (mobileProposal) mobileProposal.classList.add('hidden');
 
     // ซ่อนตัวกรองระดับชั้นและทางลัดทุกชั้นสำหรับครู
     if (gradeFilter) gradeFilter.classList.add('hidden');
@@ -2593,6 +2632,11 @@ function applyRoleUI(profile) {
     if (mobileNavToday) mobileNavToday.classList.add('hidden');
     if (mobileNavLive) mobileNavLive.classList.remove('hidden');
     if (mobileNavAbsent) mobileNavAbsent.classList.remove('hidden');
+    if (btnCheckNow) btnCheckNow.classList.remove('hidden');
+    if (btnOpenBulkModal) btnOpenBulkModal.classList.remove('hidden');
+    if (botSelectAllLabel) botSelectAllLabel.classList.remove('hidden');
+    if (botAdminFilterBar) botAdminFilterBar.classList.remove('hidden');
+    if (botViewSubtitle) botViewSubtitle.textContent = 'กระจายรายงาน Flex Message ไปยังกลุ่ม LINE ของอาจารย์ที่ปรึกษาแยกตามห้องเรียน 112 ห้อง';
     if (botAdminSection) botAdminSection.classList.remove('hidden');
     if (botTeacherNote) botTeacherNote.classList.add('hidden');
     if (adminDashBannerActions) adminDashBannerActions.classList.remove('hidden');
@@ -2601,6 +2645,52 @@ function applyRoleUI(profile) {
     if (adminIntelligenceRow) adminIntelligenceRow.classList.remove('hidden');
     if (teacherDashboardFocus) teacherDashboardFocus.classList.add('hidden');
   }
+}
+
+function setupMobileDrawer() {
+  const backdrop = document.getElementById('mobileDrawerBackdrop');
+  const btnClose = document.getElementById('btnCloseMobileDrawer');
+  const btnLogout = document.getElementById('mobileDrawerLogout');
+
+  if (backdrop) backdrop.addEventListener('click', closeMobileDrawer);
+  if (btnClose) btnClose.addEventListener('click', closeMobileDrawer);
+  if (btnLogout) {
+    btnLogout.addEventListener('click', async () => {
+      closeMobileDrawer();
+      if (typeof window.logoutUser === 'function') {
+        await window.logoutUser();
+      } else {
+        window.location.href = '/login.html';
+      }
+    });
+  }
+}
+
+function openMobileDrawer() {
+  const drawer = document.getElementById('mobileDrawer');
+  const backdrop = document.getElementById('mobileDrawerBackdrop');
+  const panel = document.getElementById('mobileDrawerPanel');
+  if (!drawer || !backdrop || !panel) return;
+
+  drawer.classList.remove('hidden');
+  requestAnimationFrame(() => {
+    backdrop.classList.remove('opacity-0');
+    panel.classList.remove('translate-x-full');
+  });
+  if (window.lucide) lucide.createIcons();
+}
+
+function closeMobileDrawer() {
+  const drawer = document.getElementById('mobileDrawer');
+  const backdrop = document.getElementById('mobileDrawerBackdrop');
+  const panel = document.getElementById('mobileDrawerPanel');
+  if (!drawer || !backdrop || !panel) return;
+
+  backdrop.classList.add('opacity-0');
+  panel.classList.add('translate-x-full');
+  setTimeout(() => {
+    drawer.classList.add('hidden');
+  }, 200);
 }
 
 async function loadTeacherDashboardLists() {
@@ -3195,17 +3285,20 @@ async function loadAdminUsers() {
             <span class="text-slate-400">ห้องที่ปรึกษา:</span>
             <span class="font-semibold text-slate-700">${escapeHtml(roomsText)}</span>
           </div>
-          <div class="flex items-center justify-end space-x-2 pt-1 border-t border-slate-100">
-            <button type="button" data-user-action="edit-user" data-user-email="${safeEmail}" class="px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-xl cursor-pointer">
-              แก้ไขสิทธิ์ / ห้อง
+          <div class="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
+            <button type="button" data-user-action="edit-user" data-user-email="${safeEmail}" class="px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-xl inline-flex items-center space-x-1.5 cursor-pointer transition active:scale-95">
+              <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
+              <span>แก้ไขสิทธิ์ / ห้อง</span>
             </button>
-            <button type="button" data-user-action="delete-user" data-user-email="${safeEmail}" class="px-3 py-1.5 text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 rounded-xl cursor-pointer">
-              ลบ
+            <button type="button" data-user-action="delete-user" data-user-email="${safeEmail}" class="px-3 py-1.5 text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 rounded-xl inline-flex items-center space-x-1.5 cursor-pointer transition active:scale-95">
+              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              <span>ลบ</span>
             </button>
           </div>
         </div>
       `;
     }).join('');
+    if (window.lucide) lucide.createIcons();
   } catch (err) {
     container.innerHTML = `<div class="col-span-full text-center py-8 text-xs text-rose-500">${escapeHtml(err.message)}</div>`;
   }
