@@ -86,12 +86,7 @@
       -ms-overflow-style: none;
       scrollbar-width: none;
     }
-    .sidebar-active {
-      background: linear-gradient(135deg, #2563eb, #1d4ed8) !important;
-      color: #ffffff !important;
-      box-shadow: 0 4px 14px rgba(37, 99, 235, 0.3);
-      font-weight: 600 !important;
-    }
+
     .dock-active {
       color: #2563eb !important;
     }
@@ -137,6 +132,7 @@
       animation: revealFade 0.28s ease-out forwards;
     }
   </style>
+  <link rel="stylesheet" href="/institution.css">
 </head>
 <body class="bg-slate-50 text-slate-800 min-h-screen antialiased selection:bg-blue-100 selection:text-blue-900">
 
@@ -180,14 +176,14 @@
       <div class="flex-1 px-3 py-4 space-y-1.5 overflow-y-auto no-scrollbar">
         <div class="px-3 pb-1 text-[10px] font-bold tracking-wider text-slate-500 uppercase">เมนูหลัก</div>
         
-        <!-- 1. แดชบอร์ดสถิติวิเคราะห์ (หน้าเดี่ยวเต็มจอ) -->
+        <!-- 1. สถิติการเข้าแถว (หน้าเดี่ยวเต็มจอ) -->
         <button id="sidebarNavDashboard" data-view="dashboard" 
           class="sidebar-nav-item sidebar-active w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs transition duration-150 cursor-pointer text-slate-300 hover:text-white hover:bg-slate-800/60">
           <div class="flex items-center space-x-3">
             <i data-lucide="layout-dashboard" class="w-4 h-4 stroke-[2]"></i>
-            <span>แดชบอร์ดสถิติ</span>
+            <span>ภาพรวม</span>
           </div>
-          <span class="text-[10px] bg-blue-500/30 text-blue-200 px-1.5 py-0.5 rounded font-mono font-bold">PRO</span>
+
         </button>
 
         <!-- 2. (ครูที่ปรึกษา) เช็กแถววันนี้: รวมมาเข้าแถวสด + ขาดแถว -->
@@ -208,7 +204,7 @@
           class="sidebar-nav-item w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs transition duration-150 cursor-pointer text-slate-400 hover:text-white hover:bg-slate-800/60">
           <div class="flex items-center space-x-3">
             <i data-lucide="radio" class="w-4 h-4 stroke-[2]"></i>
-            <span>คนมาเข้าแถว (สด)</span>
+            <span>การสแกนสด</span>
           </div>
           <span class="flex h-2 w-2 relative">
             <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
@@ -221,17 +217,17 @@
           class="sidebar-nav-item w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs transition duration-150 cursor-pointer text-slate-400 hover:text-white hover:bg-slate-800/60">
           <div class="flex items-center space-x-3">
             <i data-lucide="user-x" class="w-4 h-4 stroke-[2]"></i>
-            <span>รายงานคนขาดแถว</span>
+            <span>รายงานผู้ขาดแถว</span>
           </div>
           <span id="sidebarAbsentBadge" class="bg-rose-500/20 text-rose-300 text-[10px] px-1.5 py-0.5 rounded-full font-bold">0</span>
         </button>
 
-        <!-- 4. ค้นหา & ทะเบียนนักเรียน -->
+        <!-- 4. ทะเบียนนักศึกษา -->
         <button id="sidebarNavStudents" data-view="students" 
           class="sidebar-nav-item w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs transition duration-150 cursor-pointer text-slate-400 hover:text-white hover:bg-slate-800/60">
           <div class="flex items-center space-x-3">
             <i data-lucide="users" class="w-4 h-4 stroke-[2]"></i>
-            <span>ค้นหา & ทะเบียน</span>
+            <span>ทะเบียนนักศึกษา</span>
           </div>
         </button>
 
@@ -249,7 +245,7 @@
           class="sidebar-nav-item hidden w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs transition duration-150 cursor-pointer text-slate-400 hover:text-white hover:bg-slate-800/60">
           <div class="flex items-center space-x-3">
             <i data-lucide="user-cog" class="w-4 h-4 text-amber-400 stroke-[2]"></i>
-            <span>จัดการผู้ใช้งาน (Admin)</span>
+            <span>จัดการผู้ใช้งาน</span>
           </div>
         </button>
 
@@ -307,7 +303,7 @@
               </div>
               <div>
                 <h2 id="topBarTitle" class="font-extrabold text-sm sm:text-lg text-slate-900 tracking-tight leading-tight">
-                  แดชบอร์ดสถิติวิเคราะห์
+                  สถิติการเข้าแถว
                 </h2>
                 <p id="topBarSubtitle" class="text-[10px] sm:text-xs text-slate-500 font-medium">
                   ระบบติดตามการเข้าแถว & สถิติกิจกรรมนักศึกษา
@@ -344,24 +340,24 @@
       <main class="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 flex-1 w-full space-y-6">
 
         <!-- ======================================================== -->
-        <!-- VIEW 1: DEDICATED FULL-PAGE DASHBOARD (แดชบอร์ดสถิติวิเคราะห์) -->
+        <!-- VIEW 1: DEDICATED FULL-PAGE DASHBOARD (สถิติการเข้าแถว) -->
         <!-- ======================================================== -->
         <section id="viewDashboard" class="view-panel view-anim space-y-6">
           
           <!-- Dashboard Header Banner -->
-          <div class="bg-gradient-to-r from-slate-900 via-blue-950 to-slate-900 rounded-3xl p-5 sm:p-6 text-white shadow-lg shadow-slate-900/10 border border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div class="overview-heading">
             <div class="space-y-1">
-              <div class="inline-flex items-center space-x-2 px-2.5 py-0.5 rounded-full bg-blue-500/20 border border-blue-400/30 text-blue-300 text-[11px] font-semibold">
-                <i data-lucide="sparkles" class="w-3 h-3 text-blue-300 stroke-[2]"></i>
-                <span id="dashBannerBadge">Executive Analytics & Intelligence</span>
+              <div class="overview-context">
+                <i data-lucide="landmark" class="w-4 h-4"></i>
+                <span id="dashBannerBadge">วิทยาลัยเทคนิคปัตตานี</span>
               </div>
-              <h2 id="dashBannerTitle" class="text-xl sm:text-2xl font-black tracking-tight text-white">ศูนย์บัญชาการสถิติการเข้าแถว</h2>
+              <h2 id="dashBannerTitle" class="text-xl sm:text-2xl font-black tracking-tight text-white">ภาพรวมการเข้าแถว</h2>
               <p id="dashBannerSubtitle" class="text-xs text-slate-400">ภาพรวมการเข้าร่วมกิจกรรมหน้าเสาธง ระดับชั้น ปวช.1 - 3 และ ปวส.1 - 2 รวม 112 กลุ่มเรียน</p>
             </div>
             <div id="adminDashBannerActions" class="flex items-center flex-wrap gap-2 shrink-0">
               <button type="button" data-action="switch-view" data-view="live" class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold shadow-md shadow-emerald-600/20 transition flex items-center space-x-1.5 cursor-pointer active:scale-95">
                 <i data-lucide="radio" class="w-3.5 h-3.5 stroke-[2]"></i>
-                <span>เปิดมอนิเตอร์สแกนสด</span>
+                <span>ดูการสแกนสด</span>
               </button>
               <button type="button" data-action="switch-view" data-view="absent" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl text-xs font-semibold transition flex items-center space-x-1.5 cursor-pointer active:scale-95">
                 <i data-lucide="user-x" class="w-3.5 h-3.5 stroke-[2]"></i>
@@ -381,7 +377,7 @@
           </div>
 
           <!-- 5 Elevated KPI Cards -->
-          <div class="grid grid-cols-2 md:grid-cols-5 gap-3 sm:gap-4">
+          <div class="summary-grid grid grid-cols-2 gap-3 sm:gap-4">
             <!-- รวมนักเรียนทั้งหมด -->
             <div class="bg-white p-4 rounded-2xl border border-slate-200/90 border-t-4 border-t-blue-600 shadow-xs card-lift flex flex-col justify-between">
               <div class="flex items-center justify-between text-slate-500 mb-2">
@@ -409,7 +405,7 @@
             <!-- ผ่านเกณฑ์ -->
             <div class="bg-white p-4 rounded-2xl border border-slate-200/90 border-t-4 border-t-emerald-600 shadow-xs card-lift flex flex-col justify-between">
               <div class="flex items-center justify-between text-emerald-600 mb-2">
-                <span class="text-xs font-semibold text-slate-600">ผ่านเกณฑ์ (&gt;=80%)</span>
+                <span class="text-xs font-semibold text-slate-600">ผ่านเกณฑ์ (≥80%)</span>
                 <div class="p-2 bg-emerald-50 text-emerald-600 rounded-xl">
                   <i data-lucide="user-check" class="w-4 h-4 stroke-[2]"></i>
                 </div>
@@ -498,7 +494,7 @@
                     </span>
                     <span>นักเรียนเข้าแถวดีเด่นของห้อง</span>
                   </h3>
-                  <span class="text-[10px] font-bold text-emerald-600 bg-emerald-50 border border-emerald-100 px-2 py-0.5 rounded-full">&gt;=80%</span>
+                  <span class="text-[10px] font-bold text-emerald-600 bg-emerald-50 border border-emerald-100 px-2 py-0.5 rounded-full">≥80%</span>
                 </div>
                 <div id="teacherGoodStudentsList" class="space-y-2.5 flex-1">
                   <div class="text-center py-6 text-xs text-slate-400">กำลังโหลดข้อมูล...</div>
@@ -557,34 +553,34 @@
         </section>
 
         <!-- ======================================================== -->
-        <!-- VIEW 2: DIRECTORY & STUDENT SEARCH (ค้นหา & ทะเบียนนักเรียน) -->
+        <!-- VIEW 2: DIRECTORY & STUDENT SEARCH (ทะเบียนนักศึกษา) -->
         <!-- ======================================================== -->
         <section id="viewStudents" class="view-panel view-anim space-y-4 hidden">
           <div class="bg-white p-4 sm:p-6 rounded-3xl border border-slate-200/90 shadow-xs space-y-4">
             
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-100">
+            <div class="section-heading">
               <div>
                 <h3 class="font-bold text-sm sm:text-base text-slate-900 flex items-center space-x-2">
                   <i data-lucide="users" class="w-4 h-4 text-blue-600 stroke-[2]"></i>
-                  <span>ทะเบียน & ประวัติการเข้าแถวนักเรียน</span>
+                  <span>ประวัติการเข้าแถว</span>
                 </h3>
-                <p class="text-xs text-slate-500">สืบค้นข้อมูลนักเรียนรายบุคคล ดูสถิติการมา-ขาดสะสม</p>
+                <p class="text-xs text-slate-500">ค้นหานักศึกษาและตรวจสอบสถิติการเข้าแถวรายบุคคล</p>
               </div>
             </div>
 
             <!-- Filters Bar -->
-            <div class="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
+            <div class="filter-row flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
               <!-- ค้นหา Search Box -->
               <div class="relative flex-1">
                 <i data-lucide="search" class="w-4 h-4 absolute left-3.5 top-3 text-slate-400 stroke-[2]"></i>
-                <input type="text" id="searchInput" placeholder="ค้นหาด้วยรหัสนักเรียน หรือ ชื่อ-นามสกุล..." 
+                <input type="text" id="searchInput" aria-label="ค้นหานักศึกษาด้วยชื่อหรือรหัส" placeholder="ค้นหาชื่อหรือรหัสนักศึกษา"
                   class="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition">
               </div>
 
               <!-- ระดับชั้น Filter -->
               <div class="flex gap-2 flex-wrap">
-                <select id="gradeFilter" class="flex-1 sm:flex-none px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500">
-                  <option value="">ทุกลำดับชั้น (ปวช. & ปวส.)</option>
+                <select id="gradeFilter" aria-label="ระดับชั้น" class="flex-1 sm:flex-none px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                  <option value="">ทุกระดับชั้น</option>
                   <option value="ปวช.1">ปวช. 1</option>
                   <option value="ปวช.2">ปวช. 2</option>
                   <option value="ปวช.3">ปวช. 3</option>
@@ -593,14 +589,14 @@
                 </select>
 
                 <!-- ห้องเรียน Filter -->
-                <select id="classFilter" class="flex-1 sm:flex-none px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <select id="classFilter" aria-label="ห้องเรียน" class="flex-1 sm:flex-none px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500">
                   <option value="">ทุกกลุ่มเรียน/ห้อง</option>
                 </select>
 
                 <!-- สถานะ Filter (Clean text without emojis) -->
-                <select id="statusFilter" class="w-full sm:w-auto px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <select id="statusFilter" aria-label="สถานะการเข้าแถว" class="w-full sm:w-auto px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500">
                   <option value="">ทุกสถานะ</option>
-                  <option value="good">ผ่านเกณฑ์ (&gt;=80%)</option>
+                  <option value="good">ผ่านเกณฑ์ (≥80%)</option>
                   <option value="warning">เฝ้าระวัง (60-79%)</option>
                   <option value="danger">ตกเกณฑ์ (&lt;60%)</option>
                 </select>
@@ -661,11 +657,11 @@
             <!-- Pagination -->
             <div class="flex justify-between items-center pt-2">
               <button id="btnPrevPage" class="px-3.5 py-2 border border-slate-200 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-50 active:scale-95 disabled:opacity-40 transition cursor-pointer" disabled>
-                ← ก่อนหน้า
+                <i data-lucide="chevron-left" class="inline w-4 h-4"></i> ก่อนหน้า
               </button>
               <div class="text-[11px] sm:text-xs text-slate-500 font-medium" id="paginationInfo">-</div>
               <button id="btnNextPage" class="px-3.5 py-2 border border-slate-200 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-50 active:scale-95 disabled:opacity-40 transition cursor-pointer">
-                ถัดไป →
+                ถัดไป <i data-lucide="chevron-right" class="inline w-4 h-4"></i>
               </button>
             </div>
 
@@ -678,17 +674,15 @@
         <section id="viewLiveScans" class="view-panel view-anim space-y-5 hidden">
           
           <!-- Live Header & Summary Bar -->
-          <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 bg-gradient-to-r from-emerald-50 via-teal-50 to-blue-50 border border-emerald-200/80 p-5 rounded-3xl shadow-xs">
+          <div class="section-heading">
             <div>
               <div class="flex items-center space-x-2">
-                <span class="flex h-3 w-3 relative shrink-0">
-                  <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                  <span class="relative inline-flex rounded-full h-3 w-3 bg-emerald-500"></span>
-                </span>
+                <i data-lucide="scan-line" class="w-5 h-5"></i>
+
                 <h3 class="font-bold text-sm sm:text-base text-slate-900">
-                  <span>มอนิเตอร์คนมาเข้าแถววันนี้ (Live Feed)</span>
+                  <span>รายการสแกนวันนี้</span>
                 </h3>
-                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 uppercase tracking-wide border border-emerald-200">LIVE MONITOR</span>
+
               </div>
               <p class="text-[11px] sm:text-xs text-slate-600 mt-1" id="liveScanSubtitle">
                 เชื่อมต่อข้อมูลสแกน QR Code หน้าเสาธงแบบสด ถอดรหัสเวลาและจับคู่ครูผู้รับสแกนทันที
@@ -752,22 +746,22 @@
                 </div>
               </div>
               <div class="text-2xl font-black text-amber-600" id="liveTeacherCount">0</div>
-              <div class="text-[11px] text-slate-400 mt-1">ท่านที่กำลังตรวจเช็ค</div>
+              <div class="text-[11px] text-slate-400 mt-1">ท่านที่สแกนวันนี้</div>
             </div>
           </div>
 
           <!-- Live Feed Filter Bar -->
-          <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
+          <div class="filter-row bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
             <div class="relative flex-1">
               <i data-lucide="search" class="w-4 h-4 absolute left-3.5 top-3 text-slate-400 stroke-[2]"></i>
-              <input type="text" id="liveSearchInput" placeholder="ค้นหาชื่อนักเรียน, รหัส, หรือห้องเรียน..." 
+              <input type="text" id="liveSearchInput" aria-label="ค้นหารายการสแกน" placeholder="ค้นหาชื่อ รหัส หรือห้องเรียน"
                 class="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition">
             </div>
             <div class="flex gap-2">
-              <select id="liveClassFilter" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+              <select id="liveClassFilter" aria-label="ห้องเรียนที่สแกน" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500">
                 <option value="">ทุกกลุ่มเรียน/ห้อง</option>
               </select>
-              <select id="liveTeacherFilter" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+              <select id="liveTeacherFilter" aria-label="ครูเวรที่สแกน" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500">
                 <option value="">ครูเวรทั้งหมด</option>
               </select>
             </div>
@@ -809,14 +803,14 @@
         <!-- ======================================================== -->
         <section id="viewAbsent" class="view-panel view-anim space-y-5 hidden">
           
-          <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 bg-gradient-to-r from-rose-50 via-amber-50 to-orange-50 border border-rose-200/80 p-5 rounded-3xl shadow-xs">
+          <div class="section-heading">
             <div>
               <div class="flex items-center space-x-2">
                 <h3 class="font-bold text-sm sm:text-base text-rose-950 flex items-center space-x-2">
                   <i data-lucide="user-x" class="w-5 h-5 text-rose-600 stroke-[2]"></i>
-                  <span>รายงานสรุปคนไม่มาเข้าแถววันนี้</span>
+                  <span>สรุปผู้ขาดแถววันนี้</span>
                 </h3>
-                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200">ABSENT LOG</span>
+
               </div>
               <p class="text-[11px] sm:text-xs text-rose-800/80 mt-1" id="absentDateSubtitle">
                 ประมวลผลคำนวณสดระหว่างสแกน (รายชื่อนักเรียนในห้อง - ผู้ที่สแกนแล้วเช้านี้)
@@ -824,7 +818,7 @@
             </div>
             
             <div class="flex items-center space-x-2 w-full sm:w-auto">
-              <select id="absentClassFilter" class="w-full sm:w-auto px-3.5 py-2 bg-white border border-rose-200 rounded-xl text-xs font-semibold text-rose-900 focus:outline-none focus:ring-2 focus:ring-rose-500 shadow-2xs">
+              <select id="absentClassFilter" aria-label="ห้องเรียนที่ขาดแถว" class="w-full sm:w-auto px-3.5 py-2 bg-white border border-rose-200 rounded-xl text-xs font-semibold text-rose-900 focus:outline-none focus:ring-2 focus:ring-rose-500 shadow-2xs">
                 <option value="">ทุกกลุ่มเรียน/ห้อง (ทั้งหมด)</option>
               </select>
             </div>
@@ -901,13 +895,13 @@
         <!-- ======================================================== -->
         <section id="viewBotConfig" class="view-panel view-anim space-y-5 hidden">
           
-          <div class="bg-white p-5 sm:p-6 rounded-3xl border border-slate-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div class="section-heading">
             <div>
               <h3 class="font-bold text-base text-slate-900 flex items-center space-x-2">
                 <i data-lucide="bell-ring" class="w-5 h-5 text-indigo-600 stroke-[2]"></i>
-                <span>ระบบจัดการบอตแจ้งเตือนกลุ่ม LINE</span>
+                <span>การแจ้งเตือนผ่าน LINE</span>
               </h3>
-              <p id="botViewSubtitle" class="text-xs text-slate-500 mt-0.5">กระจายรายงาน Flex Message ไปยังกลุ่ม LINE ของอาจารย์ที่ปรึกษาแยกตามห้องเรียน 112 ห้อง</p>
+              <p id="botViewSubtitle" class="text-xs text-slate-500 mt-0.5">กำหนดห้องเรียนและรูปแบบรายงานสำหรับแต่ละกลุ่ม</p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
               <button id="btnOpenBulkModal" class="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold border border-slate-200 transition flex items-center space-x-1.5 cursor-pointer active:scale-95">
@@ -922,22 +916,22 @@
           </div>
 
           <!-- Quota Notice Card -->
-          <div class="bg-indigo-50/70 border border-indigo-100 p-4 rounded-2xl flex items-start space-x-3 text-xs text-indigo-900">
+          <div class="bg-white border border-slate-200 p-4 rounded-2xl flex items-start space-x-3 text-sm text-slate-800">
             <i data-lucide="info" class="w-4 h-4 text-indigo-600 shrink-0 mt-0.5 stroke-[2]"></i>
             <div class="space-y-1">
-              <div class="font-bold">ระบบส่งรายงานเข้า LINE ส่วนตัวครูอัตโนมัติเวลา 08:30 น.</div>
-              <p class="text-indigo-800/85 leading-relaxed">ส่งตรงถึง LINE ส่วนตัวของครูที่ปรึกษาทุกวันทำการเวลา 08:30 น. (1 ข้อความ/วัน/ห้อง = ~22 ข้อความ/เดือน) ทำให้บอต 1 ตัวสามารถดูแลได้หลายห้องในแผนกเดียวกัน</p>
+              <div class="font-bold">กำหนดการส่งรายงานอัตโนมัติ</div>
+              <p class="text-slate-600 leading-relaxed">ตั้งเวลาบอตให้ตรงกับรอบส่งของระบบ และตรวจสอบผู้รับก่อนส่งรายงานผ่าน LINE</p>
             </div>
           </div>
 
           <!-- Admin Search & Filter Bar (Admin Only) -->
-          <div id="botAdminFilterBar" class="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200 shadow-xs grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center">
+          <div id="botAdminFilterBar" class="filter-row bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200 shadow-xs grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center">
             <div class="relative sm:col-span-6">
               <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
-              <input type="text" id="botSearchInput" placeholder="ค้นหาชื่อบอต, ห้องเรียน, หรือแผนก..." class="w-full pl-10 pr-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition">
+              <input type="text" id="botSearchInput" aria-label="ค้นหาบอต" placeholder="ค้นหาชื่อบอต, ห้องเรียน, หรือแผนก..." class="w-full pl-10 pr-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition">
             </div>
             <div class="sm:col-span-3">
-              <select id="botGradeFilter" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition cursor-pointer">
+              <select id="botGradeFilter" aria-label="ระดับชั้นของบอต" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition cursor-pointer">
                 <option value="all">ทุกระดับชั้น / ทั้งวิทยาลัย</option>
                 <option value="ภาพรวมทั้งวิทยาลัย">ภาพรวมทั้งวิทยาลัย</option>
                 <option value="ปวช.1">ปวช.1</option>
@@ -949,7 +943,7 @@
               </select>
             </div>
             <div class="sm:col-span-3">
-              <select id="botStatusFilter" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition cursor-pointer">
+              <select id="botStatusFilter" aria-label="สถานะบอต" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition cursor-pointer">
                 <option value="all">ทุกสถานะ (เปิด + ปิด)</option>
                 <option value="active">เปิดทำงานเท่านั้น</option>
                 <option value="paused">ปิดพักชั่วคราวเท่านั้น</option>
@@ -969,7 +963,7 @@
               </div>
               <button id="btnCheckNow" class="text-xs text-indigo-600 hover:text-indigo-800 font-semibold flex items-center space-x-1 cursor-pointer active:scale-95 transition">
                 <i data-lucide="send" class="w-3.5 h-3.5 stroke-[2]"></i>
-                <span>สั่งยิงทดสอบตามรอบปัจจุบันทันที</span>
+                <span>ส่งรายงานทันทีทุกบอตที่เปิดอยู่</span>
               </button>
             </div>
 
@@ -1007,7 +1001,7 @@
         <!-- ======================================================== -->
         <section id="viewTeacherToday" class="view-panel view-anim space-y-4 sm:space-y-5 hidden">
           <!-- Hero Header -->
-          <div class="bg-gradient-to-br from-slate-900 via-emerald-950 to-slate-900 rounded-3xl p-5 sm:p-6 text-white shadow-lg border border-emerald-900/50 space-y-4">
+          <div class="daily-summary space-y-4">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div class="space-y-1">
                 <div class="inline-flex items-center space-x-2 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 text-[11px] font-semibold">
@@ -1118,19 +1112,19 @@
         <!-- VIEW 6: ADMIN USER MANAGEMENT (จัดการสิทธิ์อีเมลอาจารย์) -->
         <!-- ======================================================== -->
         <section id="viewAdminUsers" class="view-panel view-anim space-y-6 hidden">
-          <div class="bg-gradient-to-r from-slate-900 via-amber-950 to-slate-900 rounded-3xl p-5 sm:p-6 text-white shadow-lg border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div class="section-heading">
             <div class="space-y-1">
-              <div class="inline-flex items-center space-x-2 px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/30 text-amber-300 text-[11px] font-semibold">
-                <i data-lucide="shield" class="w-3 h-3 stroke-[2]"></i>
-                <span>Admin Access Control</span>
+              <div class="overview-context">
+                <i data-lucide="shield" class="w-4 h-4 stroke-[2]"></i>
+                <span>สำหรับผู้ดูแลระบบ</span>
               </div>
-              <h2 class="text-xl font-black tracking-tight text-white">จัดการรายชื่ออีเมลอาจารย์และสิทธิ์ห้องเรียน</h2>
-              <p class="text-xs text-slate-300">เพิ่มอีเมลที่อนุญาตให้ลงทะเบียน OTP และตรวจสอบ/ปรับเปลี่ยนสิทธิ์ผู้ใช้</p>
+              <h2 class="font-semibold">บัญชีอาจารย์และสิทธิ์ห้องเรียน</h2>
+              <p class="text-sm">อนุญาตให้อาจารย์ลงทะเบียนและกำหนดห้องเรียนที่ดูแล</p>
             </div>
             <div class="flex items-center gap-3 shrink-0">
-              <div class="bg-white/10 px-4 py-2 rounded-2xl border border-white/10 text-center">
-                <div class="text-[10px] text-slate-300">บัญชีทั้งหมด</div>
-                <div class="text-lg font-black text-amber-300 leading-tight" id="adminUsersCount">0</div>
+              <div class="account-total">
+                <div class="text-xs">บัญชีทั้งหมด</div>
+                <div class="text-lg font-semibold" id="adminUsersCount">0</div>
               </div>
               <button type="button" id="btnOpenAddUserModal" class="px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-2xl text-xs font-bold shadow-lg shadow-blue-600/25 inline-flex items-center space-x-1.5 transition cursor-pointer active:scale-95">
                 <i data-lucide="user-plus" class="w-4 h-4 stroke-[2]"></i>
@@ -1265,7 +1259,7 @@
                 <i data-lucide="user-cog" class="w-4 h-4 stroke-[2]"></i>
               </div>
               <div class="min-w-0">
-                <div class="text-xs font-bold text-slate-800 group-hover:text-amber-700 truncate">จัดการผู้ใช้งาน (Admin)</div>
+                <div class="text-xs font-bold text-slate-800 group-hover:text-amber-700 truncate">จัดการผู้ใช้งาน</div>
                 <div class="text-[10px] text-slate-500 truncate">สิทธิ์ครูที่ปรึกษาและห้องเรียน</div>
               </div>
             </div>
@@ -1390,7 +1384,7 @@
 
           <div class="p-3 rounded-xl bg-emerald-50/80 border border-emerald-200/70 text-[11px] text-emerald-900 space-y-1">
             <div class="font-bold flex items-center space-x-1.5">
-              <i data-lucide="sparkles" class="w-3.5 h-3.5 text-emerald-600"></i>
+              <i data-lucide="clipboard-check" class="w-3.5 h-3.5 text-emerald-600"></i>
               <span>วิธีเชื่อม LINE ส่วนตัวครูที่ปรึกษา (ง่ายที่สุด):</span>
             </div>
             <p class="text-emerald-800/90 leading-relaxed">1. ให้ครูสแกน QR Code <strong>เพิ่มเพื่อนบอต</strong> ในแชทส่วนตัว<br>2. พิมพ์คำว่า <code class="px-1.5 py-0.5 bg-white rounded border border-emerald-200 font-mono">ผูกห้อง ชทค.3/1</code> (เปลี่ยนเป็นห้องของคุณ) หรือพิมพ์ <code class="px-1.5 py-0.5 bg-white rounded border border-emerald-200 font-mono">ไอดีของฉัน</code> เพื่อนำรหัสมาวาง</p>

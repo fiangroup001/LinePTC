@@ -1,0 +1,247 @@
+:root {
+  --navy: #092647;
+  --ink: #112e50;
+  --gold: #f5c34e;
+  --line: #dce4ee;
+}
+body.portal {
+  font-family: Prompt, Sarabun, sans-serif;
+  color: var(--ink);
+  display: grid;
+  grid-template-columns: 55% minmax(0,1fr);
+  grid-template-rows: 1fr auto;
+  min-height: 100dvh;
+}
+.portal .campus {
+  grid-row: span 2;
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  background: var(--navy);
+  border-right: 4px solid var(--gold);
+  padding: clamp(32px,4vw,84px);
+  display:flex;
+  flex-direction:column;
+  justify-content:space-between;
+  color:white;
+  isolation:isolate;
+}
+.campus::before {
+  content:"";
+  position:absolute;
+  inset:auto 0 0;
+  z-index:-1;
+  background:linear-gradient(180deg,var(--navy) 0%,#09264770 22%,transparent 48%),
+             url('/campus.jpg') right bottom / cover no-repeat;
+  height:clamp(20vw,42vh,27vw);
+}
+.portal .college {display:flex;align-items:center;gap:16px;font-size:clamp(20px,1.8vw,32px);font-weight:600}
+.college img {border-radius:50%;background:white;padding:3px}
+.college small {display:block;text-transform:uppercase;letter-spacing:.16em;font-size:.51em;font-weight:500}
+.product {margin:auto 0;padding-bottom:clamp(20vw,42vh,27vw)}
+.product::before {content:"";display:block;width:58px;height:4px;background:var(--gold);margin-bottom:18px}
+.product h1 {font-size:clamp(42px,5vw,90px);font-weight:700;letter-spacing:-.04em;line-height:1.25}
+.product span {color:var(--gold)}
+.product p {font-size:clamp(16px,1.28vw,25px);margin-top:10px}
+.portal main {width:min(100%,510px);padding:44px 40px 24px;margin:auto}
+.portal footer {padding-bottom:max(20px,env(safe-area-inset-bottom));line-height:1.8}
+#authCardTitle {color:var(--navy);font-size:clamp(21px,2vw,28px);font-weight:600;line-height:1.5}
+#authCardSubtitle,.portal main .text-xs {font-size:13px;line-height:1.6}
+.portal .auth-panel > div:first-child {border:0;padding:0}
+.portal .auth-panel > div:first-child > div:first-child {margin-bottom:24px}
+.portal :is(#tabBtnLogin,#tabBtnRegister) {font-size:14px;color:#445973;min-height:44px;font-weight:500;padding-inline:4px}
+.portal :is(#tabBtnLogin,#tabBtnRegister).text-white {background:var(--navy);color:white}
+.portal label {font-size:14px}
+.portal input {background:white;color:var(--navy);border-color:#bfccdb;border-radius:8px;box-shadow:none;min-height:48px}
+.portal input:not(#inputOtpCode) {font:400 16px Sarabun,sans-serif}
+.portal input:focus {border-color:#21579b;box-shadow:0 0 0 3px #21579b1f}
+.portal button[type=submit] {background:var(--gold);color:var(--navy);font-size:16px;border-radius:8px;font-weight:600}
+.portal button[type=submit]:hover {background:#ebb237}
+.portal button:focus-visible,#appShell button:focus-visible {outline:3px solid #4089d7;outline-offset:3px}
+
+
+.portal form button:not([type=submit]):hover {color:#102d51}
+@media (max-width: 900px), (max-height: 470px) {
+  body.portal {display:flex;flex-direction:column}
+  .portal .campus {position:relative;height:auto;padding:24px max(6vw,20px);gap:32px;border:0;border-bottom:3px solid var(--gold)}
+  .campus::before {inset:0;height:auto;background:linear-gradient(90deg,#061e3cf7,#061e3caa 60%,#061e3c55),url('/campus.jpg') center/cover}
+  .portal .college {font-size:18px;gap:10px}
+  .college img {width:46px}
+  .product {padding:0}
+  .product::before {display:none}
+  .product h1 {font-size:32px}
+  .product p {margin-top:2px;font-size:13px}
+  .portal main {padding:28px 20px}
+  .portal footer {margin-top:auto}
+}
+
+/* Staff workspace */
+#appShell {background:#f3f6fa;color:var(--ink);font-variant-numeric:tabular-nums}
+#desktopSidebar {background:var(--navy);border:0;height:100dvh}
+#desktopSidebar > div:first-child {border-bottom:2px solid #dfb553}
+#desktopSidebar .sidebar-nav-item {border-radius:7px;font-size:14px;color:#dbe6f3;font-weight:400;min-height:44px}
+#desktopSidebar .sidebar-nav-item:hover {background:#ffffff15}
+#desktopSidebar .sidebar-active {background:#204569;color:white;box-shadow:inset 3px 0 var(--gold);font-weight:600}
+#desktopSidebar .sidebar-active svg {color:var(--gold)}
+#desktopSidebar :is(.text-slate-500,.text-slate-400) {color:#b7c9dc}
+#appShell main,#appShell main .grid > * {min-width:0}
+#appShell main :is(.rounded-3xl,.rounded-2xl) {border-radius:12px}
+#appShell main :is(button,select,input,.rounded-xl) {border-radius:8px}
+#appShell main .bg-white.border {border-color:var(--line);box-shadow:0 2px 4px #122b4605}
+#appShell main h3 {font-size:15px;font-weight:600;line-height:1.6}
+#appShell main table {font-family:Sarabun,sans-serif;font-size:14px}
+#appShell main th {background:#eef3f8;color:#38516d}
+#appShell main td {border-color:#e5ebf1}
+#appShell main tr:hover td {background:#f5f9fd}
+.overview-heading {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;border-bottom:1px solid #d6dfe9;padding-bottom:20px}
+.overview-context {display:flex;align-items:center;gap:8px;color:#476784;font-size:13px}
+#dashBannerTitle {color:var(--ink);font-size:clamp(22px,2.2vw,32px);font-weight:600;line-height:1.45}
+#dashBannerSubtitle {font-size:14px;color:#53677d;line-height:1.6}
+.overview-heading button {background:var(--navy);color:white;box-shadow:none;min-height:42px;font-size:13px}
+.overview-heading button:hover {background:#214a75}
+.overview-heading button+button {background:white;color:var(--navy);border:1px solid #b5c6d9}
+.overview-heading button+button:hover {background:#e6eef6}
+#viewDashboard .summary-grid .card-lift {border-top:1px solid var(--line);transform:none;padding:clamp(12px,1.2vw,20px)}
+.summary-grid .card-lift > div:first-child {gap:4px}
+.summary-grid .card-lift .font-black {font-weight:600}
+.summary-grid .card-lift .text-xs {font-size:13px}
+.summary-grid .card-lift .text-slate-400 {color:#526780}
+#viewDashboard .summary-grid {grid-template-columns:repeat(5,minmax(0,1fr))}
+@media(max-width:1160px) {
+  #desktopSidebar {width:218px}
+  #desktopSidebar > div:first-child {padding-inline:12px}
+  #viewDashboard .summary-grid {grid-template-columns:repeat(6,minmax(0,1fr))}
+  #viewDashboard .summary-grid > * {grid-column:span 2}
+  #viewDashboard .summary-grid > :nth-child(-n+2) {grid-column:span 3}
+}
+@media(max-width:599px) {
+  #viewDashboard .summary-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #viewDashboard .summary-grid > .card-lift {grid-column:span 1}
+  #viewDashboard .summary-grid > .card-lift:first-child {grid-column:span 2}
+  #appShell main {padding-inline:14px}
+  #appShell main :is(input,select,textarea) {font-size:16px;max-width:100%}
+  .overview-heading button {flex:1 1 auto}
+  #adminDashBannerActions,#teacherDashBannerActions {width:100%}
+}
+
+@media(min-width:901px) and (min-aspect-ratio: 17/10) {
+  .campus::before {height:40vh}
+  .product {padding-bottom:34vh}
+  .portal .campus {padding-block:5vh}
+  .product h1 {font-size:min(5vw,10vh)}
+}
+@media(max-width:360px) {
+  .portal main {padding-inline:14px}
+  .portal :is(#tabBtnLogin,#tabBtnRegister) {font-size:13px}
+  #authCardSubtitle {font-size:12px}
+}
+#viewDashboard .summary-grid .card-lift > div:first-child {min-height:40px}
+#viewDashboard .summary-grid .text-amber-500 {color:#a25b07}
+#viewDashboard .summary-grid .text-emerald-600 {color:#087859}
+#viewDashboard .summary-grid .text-rose-500 {color:#bf3448}
+
+/* Report and management views respond to space left after the sidebar. */
+#appShell main {container-type:inline-size}
+.section-heading {
+  display:flex;
+  flex-wrap:wrap;
+  gap:16px;
+  align-items:center;
+  justify-content:space-between;
+  border-bottom:1px solid var(--line);
+  padding-bottom:18px;
+}
+.section-heading > :first-child {flex:1 1 310px;min-width:0}
+.section-heading > :last-child:not(:only-child) {max-width:100%;flex-wrap:wrap;row-gap:8px}
+#appShell main .section-heading :is(h2,h3) {
+  color:var(--ink);
+  font-size:clamp(20px,2vw,26px);
+  font-weight:600;
+  line-height:1.45;
+}
+.section-heading h3 > svg,.section-heading > div:first-child > .space-x-2 > svg {width:20px;height:20px;flex-shrink:0;color:#416386}
+#appShell .section-heading p {color:#53677d;font-size:14px;line-height:1.6;margin-top:4px}
+#appShell .section-heading :is(button,select) {min-height:42px;font-size:13px;box-shadow:none;font-weight:500}
+#appShell :is(#btnOpenAddModal,#btnOpenAddUserModal,#btnRefreshLiveScans),
+body [id$="Modal"] button[type=submit] {background:var(--navy);border:1px solid var(--navy);color:white;box-shadow:none}
+#appShell :is(#btnOpenAddModal,#btnOpenAddUserModal,#btnRefreshLiveScans):hover,
+body [id$="Modal"] button[type=submit]:hover {background:#204569}
+#appShell #absentClassFilter {color:var(--ink);border-color:#bccbda}
+.account-total {display:flex;align-items:center;gap:10px;color:#46617c}
+#adminUsersCount {color:var(--ink)}
+.daily-summary {background:var(--navy);color:white;border-radius:12px;padding:clamp(16px,2vw,26px);border-top:3px solid var(--gold)}
+.daily-summary h2 {font-weight:600;letter-spacing:normal}
+#todayProgressBar {background:#5cdaba}
+#appShell main .filter-row {display:flex;flex-wrap:wrap;flex-direction:row;align-items:center;gap:10px}
+.filter-row > :first-child {flex:1 1 240px;min-width:0}
+.filter-row > :not(:first-child) {min-width:0;flex-wrap:wrap}
+#appShell .filter-row :is(input,select), [id$="Modal"] :is(input:not([type=checkbox],[type=radio]),select,textarea) {
+  min-width:0;
+  min-height:44px;
+  background-color:white;
+  border:1px solid #cbd6e1;
+  border-radius:7px;
+  color:var(--ink);
+  font-size:14px;
+}
+.filter-row > .relative > svg {top:14px}
+#appShell .filter-row select {max-width:100%;font-size:13px}
+#appShell .filter-row input::placeholder {color:#5d7085}
+#appShell main table th {white-space:nowrap;letter-spacing:normal;font-size:13px;font-weight:600}
+#appShell main table td {vertical-align:middle}
+#appShell main .overflow-x-auto {overscroll-behavior-inline:contain}
+#appShell main :is(#liveTotalCount,#liveTeacherCount,#liveLatestTime,#absentTotalCount) {font-weight:600}
+#liveLatestStudent {overflow-wrap:anywhere}
+#appShell :is(#adminUsersContainer,#botCardsContainer) {
+  grid-template-columns:repeat(auto-fill,minmax(min(100%,315px),1fr));
+}
+:is(#adminUsersContainer,#botCardsContainer) > div {min-width:0;overflow-wrap:anywhere}
+#appShell :is(#adminUsersContainer,#botCardsContainer) button {border-radius:7px;min-height:36px}
+#appShell #btnCheckNow {color:#194b7e;font-weight:600;min-height:40px}
+body [id$="Modal"] > div:first-child {
+  max-height:94dvh;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  border-radius:14px;
+  padding:clamp(16px,3vw,28px);
+}
+body [id$="Modal"] h3 {color:var(--ink);font-weight:600;font-size:18px}
+body [id$="Modal"] button {border-radius:8px;min-height:40px}
+body [id$="Modal"] :is(button,input,select,textarea):focus-visible,
+#appShell main :is(input,select,textarea):focus-visible {outline:2px solid #306ca8;outline-offset:2px}
+@container (max-width: 840px) {
+  #appShell .filter-row > :first-child {flex-basis:100%}
+  .filter-row > .flex {width:100%}
+  .filter-row > .flex select,#botAdminFilterBar > :not(:first-child) {flex:1 1 130px;min-width:0}
+  #viewLiveScans > .grid.grid-cols-2 {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #appShell .overflow-x-auto:has(+ [id$="CardsContainer"]) {display:none}
+  #appShell :is(#studentCardsContainer,#absentCardsContainer,#liveScanCardsContainer) {display:block}
+}
+@container (max-width: 540px) {
+  .section-heading > :last-child:not(:only-child) {width:100%}
+  .section-heading button {flex:1 1 auto;justify-content:center}
+  .section-heading .account-total {flex-wrap:wrap}
+  #viewAbsent > .grid.grid-cols-2 {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #viewAbsent > .grid.grid-cols-2 > :last-child {grid-column:span 2}
+  #appShell main .filter-row :is(input,select) {font-size:16px}
+  #appShell main .filter-row select {flex-basis:100%}
+  #botAdminFilterBar > :not(:first-child) {flex-basis:100%}
+  #appShell main .filter-row input::placeholder {font-size:13px}
+  #appShell .section-heading button {margin-left:0}
+  .section-heading > :last-child:not(:only-child) {gap:8px}
+  #appShell main .grid.grid-cols-2 > .bg-white {padding:12px}
+}
+@media(max-width:639px) {
+  body [id$="Modal"] > div:first-child {border-radius:14px 14px 0 0;padding-bottom:max(20px,env(safe-area-inset-bottom))}
+  body [id$="Modal"] :is(input:not([type=checkbox],[type=radio]),select,textarea) {font-size:16px}
+}
+@media(prefers-reduced-motion:reduce) {
+  #appShell .view-anim, #appShell .card-lift {animation:none;transition:none}
+}
+
+#btnPrevPage,#btnNextPage {white-space:nowrap;min-height:42px;padding-inline:10px}
+#paginationInfo {text-align:center;padding-inline:6px}
+@container (max-width:410px) {
+  #viewStudents div:has(> #paginationInfo) {display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  #paginationInfo {grid-row:1;grid-column:span 2}
+}

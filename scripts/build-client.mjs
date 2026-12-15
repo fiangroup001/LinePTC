@@ -26,6 +26,8 @@ const HTML_FILES = [
 ];
 
 const STATIC_ASSETS = [
+  'campus.jpg',
+  'institution.css',
   'manifest.json',
   'favicon.png',
   'logo.png',

@@ -229,13 +229,13 @@ async function loadAllClassrooms() {
 const VIEW_CONFIG = {
   dashboard: {
     sectionId: 'viewDashboard',
-    title: 'แดชบอร์ดสถิติวิเคราะห์',
+    title: 'สถิติการเข้าแถว',
     subtitle: 'ศูนย์วิเคราะห์ข้อมูล & ประมวลผลการเข้าแถวระดับวิทยาลัย'
   },
   live: {
     sectionId: 'viewLiveScans',
-    title: 'คนมาเข้าแถว (สด)',
-    subtitle: 'รายการบันทึกการสแกนหน้าเสาธงแบบ Real-time'
+    title: 'การสแกนสด',
+    subtitle: 'ติดตามการเข้าแถวหน้าเสาธง'
   },
   today: {
     sectionId: 'viewTeacherToday',
@@ -244,22 +244,22 @@ const VIEW_CONFIG = {
   },
   absent: {
     sectionId: 'viewAbsent',
-    title: 'รายงานคนขาดแถววันนี้',
+    title: 'รายงานผู้ขาดแถววันนี้',
     subtitle: 'รายชื่อนักเรียนที่ไม่มาเข้าแถวแยกตามกลุ่มเรียนแบบ Real-time'
   },
   students: {
     sectionId: 'viewStudents',
-    title: 'ค้นหา & ทะเบียนนักเรียน',
-    subtitle: 'ข้อมูลประวัติและการเข้าแถวสะสมของนักเรียนทั้งหมด 112 ห้อง'
+    title: 'ทะเบียนนักศึกษา',
+    subtitle: 'ประวัติการเข้าแถวสะสมรายบุคคล'
   },
   bots: {
     sectionId: 'viewBotConfig',
-    title: 'จัดการบอต & แจ้งเตือน LINE',
+    title: 'จัดการบอต LINE',
     subtitle: 'ตั้งค่าระบบอัตโนมัติแจ้งยอดเข้าแถวไปยังกลุ่มไลน์ครูประจำชั้น'
   },
   'admin-users': {
     sectionId: 'viewAdminUsers',
-    title: 'จัดการผู้ใช้งาน (Admin)',
+    title: 'จัดการผู้ใช้งาน',
     subtitle: 'เพิ่มสิทธิ์อีเมลอาจารย์และกำหนดห้องที่ปรึกษา'
   }
 };
@@ -885,7 +885,7 @@ function renderCharts(data) {
   statusPieChartInstance = new Chart(ctxPie, {
     type: 'doughnut',
     data: {
-      labels: ['ผ่านเกณฑ์ (>=80%)', 'เฝ้าระวัง (60-79%)', 'ตกเกณฑ์ (<60%)'],
+      labels: ['ผ่านเกณฑ์ (≥80%)', 'เฝ้าระวัง (60-79%)', 'ตกเกณฑ์ (<60%)'],
       datasets: [{
         data: [data.goodCount, data.warningCount, data.dangerCount],
         backgroundColor: ['#10B981', '#F59E0B', '#EF4444'],
@@ -998,7 +998,7 @@ async function loadStudents() {
 
     document.getElementById('studentCount').innerText = result.total.toLocaleString();
     document.getElementById('pageIndicator').innerText = `หน้า ${result.page} / ${result.totalPages || 1}`;
-    document.getElementById('paginationInfo').innerText = `แสดง ${(result.page - 1) * pageSize + 1} - ${Math.min(result.page * pageSize, result.total)} จาก ${result.total} คน`;
+    document.getElementById('paginationInfo').innerText = `แสดง ${result.total ? (result.page - 1) * pageSize + 1 : 0} - ${Math.min(result.page * pageSize, result.total)} จาก ${result.total} คน`;
 
     document.getElementById('btnPrevPage').disabled = result.page <= 1;
     document.getElementById('btnNextPage').disabled = result.page >= result.totalPages;
@@ -1139,7 +1139,7 @@ async function loadAbsentList(classroomFilter = '') {
 
     const dateSub = document.getElementById('absentDateSubtitle');
     if (dateSub && result.date) {
-      dateSub.innerText = `ข้อมูลสรุปคนไม่มาเข้าแถว ประจำวันที่ ${result.date} (คำนวณสดอัตโนมัติ)`;
+      dateSub.innerText = `ข้อมูลประจำวันที่ ${result.date}`;
     }
 
     const dateText = document.getElementById('absentDateText');
@@ -2172,9 +2172,19 @@ function setupAlertsCheckButton() {
   if (!btn) return;
 
   btn.addEventListener('click', async () => {
+    const confirmation = await Swal.fire({
+      title: 'ส่งรายงาน LINE ทันทีหรือไม่',
+      text: 'บอตทุกตัวที่เปิดอยู่จะส่งรายงานทันที แม้ยังไม่ถึงเวลาที่ตั้งไว้ รวมถึงบอตที่อยู่นอกตัวกรองปัจจุบัน',
+      showCancelButton: true,
+      confirmButtonText: 'ส่งรายงานทันที',
+      cancelButtonText: 'ยกเลิก',
+      focusCancel: true,
+      confirmButtonColor: '#092647'
+    });
+    if (!confirmation.isConfirmed) return;
     Swal.fire({
-      title: 'กำลังตรวจสอบเวลาส่ง...',
-      text: 'ระบบกำลังตรวจเช็คเวลาของบอตและยิงเข้ากลุ่ม LINE ทันที',
+      title: 'กำลังส่งรายงาน...',
+      text: 'กำลังส่งรายงานผ่านบอตที่เปิดอยู่',
       allowOutsideClick: false,
       didOpen: () => Swal.showLoading()
     });
@@ -2439,7 +2449,7 @@ async function loadLiveScans(isFirst = false) {
 
     const subTitle = document.getElementById('liveScanSubtitle');
     if (subTitle && result.date) {
-      subTitle.innerText = `ข้อมูลสแกน QR Code ประจำวันที่ ${result.date} (อัปเดตสดอัตโนมัติ)`;
+      subTitle.innerText = `ข้อมูลประจำวันที่ ${result.date}`;
     }
 
     // แจ้งเตือนเมื่อมียอดคนสแกนเด้งเข้ามาใหม่!
@@ -2803,7 +2813,7 @@ function applyRoleUI(profile) {
     if (btnOpenBulkModal) btnOpenBulkModal.classList.remove('hidden');
     if (botSelectAllLabel) botSelectAllLabel.classList.remove('hidden');
     if (botAdminFilterBar) botAdminFilterBar.classList.remove('hidden');
-    if (botViewSubtitle) botViewSubtitle.textContent = 'กระจายรายงาน Flex Message ไปยังกลุ่ม LINE ของอาจารย์ที่ปรึกษาแยกตามห้องเรียน 112 ห้อง';
+    if (botViewSubtitle) botViewSubtitle.textContent = 'กำหนดห้องเรียนและรูปแบบรายงานสำหรับแต่ละกลุ่ม';
     if (botAdminSection) botAdminSection.classList.remove('hidden');
     if (botTeacherNote) botTeacherNote.classList.add('hidden');
     if (adminDashBannerActions) adminDashBannerActions.classList.remove('hidden');
