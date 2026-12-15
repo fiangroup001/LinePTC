@@ -35,7 +35,6 @@ let overviewData = null;
 let allClassesList = [...DEFAULT_CLASSROOMS];
 let currentPage = 1;
 const pageSize = 30;
-let statusPieChartInstance = null;
 let gradeBarChartInstance = null;
 let cachedBots = [];
 let knownGroupsList = [];
@@ -563,38 +562,59 @@ function setupEventListeners() {
     loadStudents();
   });
 
+  document.getElementById('teacherRiskStudentsList').addEventListener('click', event => {
+    const historyButton = event.target.closest('[data-student-history]');
+    if (!historyButton) return;
+    clearTimeout(debounceTimer);
+    searchInput.value = historyButton.dataset.studentHistory;
+    gradeFilter.value = '';
+    statusFilter.value = '';
+    classFilter.value = '';
+    currentPage = 1;
+    updateClassFilterOptions();
+    syncRegistryChips();
+    switchView('students');
+    searchInput.focus({ preventScroll: true });
+  });
+
+  function syncRegistryChips() {
+    document.querySelectorAll('.quick-chip').forEach(chip => {
+      const danger = chip.dataset.filterType === 'status';
+      const active = danger ? statusFilter.value === 'danger'
+        : !statusFilter.value && (chip.dataset.val || '') === gradeFilter.value;
+      chip.setAttribute('aria-pressed', String(active));
+      chip.classList.toggle('bg-blue-600', active && !danger);
+      chip.classList.toggle('bg-rose-600', active && danger);
+      chip.classList.toggle('text-white', active);
+      chip.classList.toggle('shadow-xs', active);
+      chip.classList.toggle('bg-rose-50', !active && danger);
+      chip.classList.toggle('text-rose-700', !active && danger);
+      chip.classList.toggle('bg-slate-100', !active && !danger);
+      chip.classList.toggle('text-slate-700', !active && !danger);
+    });
+  }
+  syncRegistryChips();
+  gradeFilter.addEventListener('change', syncRegistryChips);
+  statusFilter.addEventListener('change', syncRegistryChips);
+
   // Quick Filter Chips Handler
   document.querySelectorAll('.quick-chip').forEach(chip => {
     chip.addEventListener('click', () => {
-      document.querySelectorAll('.quick-chip').forEach(c => {
-        c.classList.remove('bg-blue-600', 'text-white', 'shadow-xs', 'bg-rose-600');
-        if (c.dataset.val === 'danger') {
-          c.classList.add('bg-rose-50', 'text-rose-700');
-        } else {
-          c.classList.add('bg-slate-100', 'text-slate-700');
-        }
-      });
-
       const type = chip.dataset.filterType;
       const val = chip.dataset.val || '';
 
       if (type === 'all') {
-        chip.classList.add('bg-blue-600', 'text-white', 'shadow-xs');
-        chip.classList.remove('bg-slate-100', 'text-slate-700');
         gradeFilter.value = '';
         statusFilter.value = '';
         classFilter.value = '';
       } else if (type === 'grade') {
-        chip.classList.add('bg-blue-600', 'text-white', 'shadow-xs');
-        chip.classList.remove('bg-slate-100', 'text-slate-700');
         gradeFilter.value = val;
         statusFilter.value = '';
       } else if (type === 'status') {
-        chip.classList.add('bg-rose-600', 'text-white', 'shadow-xs');
-        chip.classList.remove('bg-rose-50', 'text-rose-700');
         statusFilter.value = val;
       }
 
+      syncRegistryChips();
       currentPage = 1;
       updateClassFilterOptions();
       loadStudents();
@@ -841,8 +861,11 @@ async function loadOverview() {
           revealEl(el);
         }
       });
+    } else {
+      for (const id of ['kpiGoodPct', 'kpiWarningPct', 'kpiDangerPct']) {
+        document.getElementById(id).textContent = '—';
+      }
     }
-
 
     // อัปเดตตัวเลือกห้องเรียนใน Dropdown ค้นหา
     updateClassFilterOptions();
@@ -856,12 +879,22 @@ async function loadOverview() {
   }
 }
 
+function roomCaption(name) {
+  return name.startsWith('ห้อง') ? name : 'ห้อง ' + name;
+}
+
 function updateClassFilterOptions() {
   const classSelect = document.getElementById('classFilter');
   if (!classSelect) return;
 
   if (currentUserProfile?.role === 'teacher') {
     const rooms = currentUserProfile.assignedClassrooms || [];
+    const previousRoom = classSelect.value;
+    const roomBadge = document.getElementById('registryRoom');
+    const singleRoom = rooms.length === 1;
+    roomBadge.classList.toggle('hidden', !singleRoom);
+    roomBadge.textContent = singleRoom ? roomCaption(rooms[0]) : '';
+    classSelect.classList.toggle('hidden', singleRoom);
     classSelect.innerHTML = rooms.length > 1 ? '<option value="">ทุกห้องที่ดูแล</option>' : '';
     rooms.forEach(room => {
       const opt = document.createElement('option');
@@ -871,6 +904,8 @@ function updateClassFilterOptions() {
     });
     if (rooms.length === 1) {
       classSelect.value = rooms[0];
+    } else if (rooms.includes(previousRoom)) {
+      classSelect.value = previousRoom;
     }
     return;
   }
@@ -910,33 +945,20 @@ function updateClassFilterOptions() {
  * วาดกราฟ Chart.js
  */
 function renderCharts(data) {
-  // 1. Status Pie Chart
-  const ctxPie = document.getElementById('statusPieChart').getContext('2d');
-  if (statusPieChartInstance) statusPieChartInstance.destroy();
-
-  statusPieChartInstance = new Chart(ctxPie, {
-    type: 'doughnut',
-    data: {
-      labels: ['ผ่านเกณฑ์ (≥80%)', 'เฝ้าระวัง (60-79%)', 'ตกเกณฑ์ (<60%)'],
-      datasets: [{
-        data: [data.goodCount, data.warningCount, data.dangerCount],
-        backgroundColor: ['#10B981', '#F59E0B', '#EF4444'],
-        borderWidth: 0
-      }]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      animation: false,
-      plugins: {
-        legend: {
-          position: 'bottom',
-          labels: { font: { family: 'Prompt', size: 11 } }
-        }
-      },
-      cutout: '65%'
-    }
-  });
+  // Use the same compact breakdown for teachers and admins on every screen.
+  const buckets = [
+    ['Good', data.goodCount],
+    ['Warning', data.warningCount],
+    ['Danger', data.dangerCount]
+  ].map(([name, raw]) => [name, Math.max(0, Number(raw) || 0)]);
+  const total = buckets.reduce((sum, [, count]) => sum + count, 0);
+  for (const [name, count] of buckets) {
+    const percent = total ? count * 100 / total : 0;
+    document.getElementById("status" + name + "Bar").style.width = percent + "%";
+    document.getElementById("status" + name + "Count").textContent =
+      total ? count.toLocaleString("th-TH") + " คน (" + percent.toLocaleString("th-TH", { maximumFractionDigits: 1 }) + "%)" : "—";
+  }
+  document.getElementById("statusBreakdownEmpty").classList.toggle("hidden", total > 0);
 
   // 2. Grade Bar Chart
   const ctxBar = document.getElementById('gradeBarChart').getContext('2d');
@@ -991,7 +1013,9 @@ function renderCharts(data) {
 /**
  * โหลดรายชื่อนักเรียนและสร้างตาราง
  */
+let registryRequest = 0;
 async function loadStudents() {
+  const request = ++registryRequest;
   const search = document.getElementById('searchInput').value;
   const grade = document.getElementById('gradeFilter').value;
   const classroom = document.getElementById('classFilter').value;
@@ -1028,7 +1052,7 @@ async function loadStudents() {
   try {
     const res = await window.authFetch(`/api/students?${queryParams.toString()}`);
     const result = await res.json();
-    if (!result.success) return;
+    if (request !== registryRequest || !result.success) return;
 
     document.getElementById('studentCount').innerText = result.total.toLocaleString();
     document.getElementById('pageIndicator').innerText = `หน้า ${result.page} / ${result.totalPages || 1}`;
@@ -1093,55 +1117,26 @@ async function loadStudents() {
         const isWarning = numPct >= 60 && numPct < 80;
         const badgeBg = isGood ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : isWarning ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-rose-50 text-rose-700 border-rose-200';
         const badgeText = isGood ? '<span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-500 mr-1.5"></span>ผ่านเกณฑ์' : isWarning ? '<span class="inline-block w-1.5 h-1.5 rounded-full bg-amber-500 mr-1.5"></span>เฝ้าระวัง' : '<span class="inline-block w-1.5 h-1.5 rounded-full bg-rose-500 mr-1.5"></span>ตกเกณฑ์';
-        const barColor = isGood ? 'bg-emerald-500' : isWarning ? 'bg-amber-500' : 'bg-rose-500';
-        const barWidth = clampPct(numPct);
-
+        const open = search.trim() && String(s.studentId) === search.trim();
         return `
-          <div class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-2xs space-y-2.5">
-            <div class="flex items-start justify-between gap-2">
-              <div>
-                <div class="font-bold text-slate-800 text-sm leading-tight">${escapeHtml(s.name)}</div>
-                <div class="flex items-center space-x-1.5 mt-1 text-[11px]">
-                  <span class="font-mono text-blue-600 font-semibold">${escapeHtml(s.studentId)}</span>
-                  <span class="text-slate-300">•</span>
-                  <span class="bg-slate-100 px-1.5 py-0.5 rounded text-slate-600 font-medium">${escapeHtml(s.classroom)}</span>
-                  <span class="text-slate-400">(${escapeHtml(s.gradeLevel)})</span>
-                </div>
-              </div>
-              <span class="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full border ${badgeBg}">
-                ${badgeText}
-              </span>
-            </div>
-
-            <div class="grid grid-cols-3 gap-2 bg-slate-50/80 p-2 rounded-xl text-center">
-              <div>
-                <div class="text-[10px] text-slate-400">กิจกรรม</div>
-                <div class="text-xs font-bold text-slate-700 mt-0.5">${Number(s.totalActivities) || 0}</div>
-              </div>
-              <div>
-                <div class="text-[10px] text-emerald-600 font-medium">เข้าแถว</div>
-                <div class="text-xs font-bold text-emerald-600 mt-0.5">${Number(s.attended) || 0}</div>
-              </div>
-              <div>
-                <div class="text-[10px] text-rose-600 font-medium">ขาดแถว</div>
-                <div class="text-xs font-bold text-rose-600 mt-0.5">${Number(s.absent) || 0}</div>
-              </div>
-            </div>
-
-            <div>
-              <div class="flex justify-between items-center text-[11px] mb-1">
-                <span class="text-slate-400">การเข้าร่วม</span>
-                <span class="font-bold text-slate-700">${escapeHtml(cleanPct)}%</span>
-              </div>
-              <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
-                <div class="${barColor} h-2 rounded-full transition-all" style="width: ${barWidth}%"></div>
-              </div>
-            </div>
-          </div>
+          <details class="registry-item" ${open ? 'open' : ''}>
+            <summary>
+              <span class="registry-name">${escapeHtml(s.name)}</span>
+              <span class="registry-status border ${badgeBg}">${badgeText}</span>
+              <span class="registry-count">ขาด ${escapeHtml(s.absent ?? '—')} ครั้ง · เข้าร่วม ${escapeHtml(cleanPct)}%</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </summary>
+            <dl>
+              <div><dt>รหัสนักศึกษา</dt><dd>${escapeHtml(s.studentId)}</dd></div>
+              <div><dt>ห้องเรียน</dt><dd>${escapeHtml(s.classroom)} (${escapeHtml(s.gradeLevel)})</dd></div>
+              <div><dt>เข้าแถว / กิจกรรม</dt><dd>${escapeHtml(s.attended ?? '—')} / ${escapeHtml(s.totalActivities ?? '—')} ครั้ง</dd></div>
+            </dl>
+          </details>
         `;
       }).join('');
     }
   } catch (err) {
+    if (request !== registryRequest) return;
     console.error('Error loading students:', err);
     tbody.innerHTML = `<tr><td colspan="8" class="text-center py-8 text-rose-500">เกิดข้อผิดพลาดในการโหลดข้อมูล</td></tr>`;
     if (mobileContainer) {
@@ -2737,6 +2732,9 @@ function setupLiveScanControls() {
 function applyRoleUI(profile) {
   if (!profile) return;
   const isAdmin = profile.role === 'admin';
+  document.getElementById('viewDashboard').classList.toggle('advisor-view', !isAdmin);
+  document.getElementById('teacherCumulative').classList.toggle('hidden', isAdmin);
+  document.getElementById('teacherRiskCard').classList.toggle('hidden', isAdmin);
   const rooms = profile.assignedClassrooms || [];
 
   const roleBadge = document.getElementById('sidebarUserRoleBadge');
@@ -2810,12 +2808,12 @@ function applyRoleUI(profile) {
 
     // ปรับ Dashboard ให้เป็นมุมมองเฉพาะห้องของครูที่ปรึกษา
     const roomLabel = rooms.join(', ') || 'ห้องที่ปรึกษา';
-    if (dashBannerBadge) dashBannerBadge.textContent = 'แดชบอร์ดประจำห้องที่ปรึกษา';
-    if (dashBannerTitle) dashBannerTitle.textContent = `ห้อง ${roomLabel}`;
-    if (dashBannerSubtitle) dashBannerSubtitle.textContent = 'สรุปผลการเข้าแถวและรายชื่อนักเรียนที่ต้องดูแลเป็นพิเศษเฉพาะห้องของคุณ';
+    if (dashBannerBadge) dashBannerBadge.textContent = 'วันนี้ · ห้องที่ปรึกษา';
+    if (dashBannerTitle) dashBannerTitle.textContent = roomCaption(roomLabel);
+    if (dashBannerSubtitle) dashBannerSubtitle.textContent = '';
     if (adminDashBannerActions) adminDashBannerActions.classList.add('hidden');
     if (teacherDashBannerActions) teacherDashBannerActions.classList.remove('hidden');
-    if (kpiTotalStudentsSub) kpiTotalStudentsSub.textContent = `เฉพาะห้อง ${roomLabel}`;
+    if (kpiTotalStudentsSub) kpiTotalStudentsSub.textContent = `เฉพาะ${roomCaption(roomLabel)}`;
     if (adminGradeBarCard) adminGradeBarCard.classList.add('hidden');
     if (adminIntelligenceRow) adminIntelligenceRow.classList.add('hidden');
     if (teacherDashboardFocus) teacherDashboardFocus.classList.remove('hidden');
@@ -2841,7 +2839,7 @@ function applyRoleUI(profile) {
     if (botTeacherNote) botTeacherNote.classList.remove('hidden');
 
     if (todayRoomBadge) {
-      todayRoomBadge.textContent = rooms.length > 0 ? `(${roomLabel})` : '';
+      todayRoomBadge.textContent = roomCaption(roomLabel);
     }
 
     const topSubtitle = document.getElementById('topBarSubtitle');
@@ -2926,7 +2924,14 @@ async function loadTeacherDashboardLists() {
   try {
     const res = await window.authFetch('/api/students?limit=200');
     const json = await res.json();
-    const list = json.success ? (json.data || []) : [];
+    if (!json.success) throw new Error('Report unavailable');
+    const list = json.data || [];
+
+    if (!list.length) {
+      if (riskEl) riskEl.textContent = 'ยังไม่มีข้อมูลนักเรียนสำหรับติดตาม';
+      if (goodEl) goodEl.textContent = 'ยังไม่มีข้อมูลนักเรียนสำหรับจัดอันดับ';
+      return;
+    }
 
     if (riskEl) {
       const riskStudents = [...list]
@@ -2941,7 +2946,7 @@ async function loadTeacherDashboardLists() {
               <i data-lucide="check-circle-2" class="w-5 h-5"></i>
             </div>
             <div class="text-xs font-bold">ไม่มีนักเรียนเสี่ยงตกเกณฑ์</div>
-            <div class="text-[11px] text-slate-400 mt-0.5">นักเรียนทุกคนผ่านเกณฑ์ 80% ขึ้นไป</div>
+            <div class="text-[11px] text-slate-400 mt-0.5">จากรายการที่โหลดได้</div>
           </div>
         `;
       } else {
@@ -2955,7 +2960,8 @@ async function loadTeacherDashboardLists() {
               <div class="flex items-center justify-between gap-2">
                 <div class="min-w-0">
                   <div class="font-bold text-slate-800 text-xs truncate">${idx + 1}. ${escapeHtml(s.name)}</div>
-                  <div class="text-[10px] text-slate-500">รหัส ${escapeHtml(s.studentId || '-')} • เข้า ${escapeHtml(s.attended ?? 0)} / ขาด ${escapeHtml(s.absent ?? 0)}</div>
+                  <div class="text-[10px] text-slate-500">${s.absent != null ? 'ขาด ' + escapeHtml(s.absent) + ' ครั้ง · ' : ''}เข้าร่วมต่ำกว่า 80%</div>
+                  ${s.studentId ? '<button type="button" class="history-link" aria-label="ดูประวัติ ' + escapeHtml(s.name) + '" data-student-history="' + escapeHtml(s.studentId) + '">ดูประวัติ</button>' : ''}
                 </div>
                 <span class="shrink-0 px-2 py-0.5 rounded-full text-[11px] font-bold font-mono border ${badgeCls}">${pct}%</span>
               </div>
@@ -3002,6 +3008,8 @@ async function loadTeacherDashboardLists() {
 
     if (window.lucide) lucide.createIcons();
   } catch (err) {
+    if (riskEl) riskEl.textContent = 'โหลดรายชื่อนักเรียนไม่สำเร็จ';
+    if (goodEl) goodEl.textContent = 'โหลดรายชื่อนักเรียนไม่สำเร็จ';
     console.error('Error loading teacher dashboard lists:', err);
   }
 }
@@ -3018,6 +3026,12 @@ function setupTodayView() {
 
   const setTab = (tab) => {
     todayActiveTab = tab;
+    for (const kind of ['Present', 'Absent']) {
+      const active = tab === kind.toLowerCase();
+      for (const prefix of ['todayCard', 'todayTab']) {
+        document.getElementById(prefix + kind).setAttribute('aria-pressed', String(active));
+      }
+    }
     const presentBox = document.getElementById('todayPresentContainer');
     const absentBox = document.getElementById('todayAbsentContainer');
     if (presentBox) presentBox.classList.toggle('hidden', tab !== 'present');
@@ -3046,6 +3060,9 @@ function setupTodayView() {
     }
   };
 
+  document.getElementById('todayCardPresent').addEventListener('click', () => setTab('present'));
+  document.getElementById('todayCardAbsent').addEventListener('click', () => setTab('absent'));
+  setTab(todayActiveTab);
   if (tabPresent) tabPresent.addEventListener('click', () => setTab('present'));
   if (tabAbsent) tabAbsent.addEventListener('click', () => setTab('absent'));
   if (searchInput) {
@@ -3099,14 +3116,13 @@ async function loadTodayView() {
     if (elTabP) elTabP.textContent = presentCount;
     if (elTabA) elTabA.textContent = absentCount;
 
-    const rateBadge = document.getElementById('todayRateBadge');
-    const progressBar = document.getElementById('todayProgressBar');
-    if (rateBadge) rateBadge.textContent = `${presentPct}%`;
-    if (progressBar) progressBar.style.width = `${presentPct}%`;
-
     if (elDate) {
-      const dateLabel = liveJson.date || absentJson.date || 'วันนี้';
-      elDate.textContent = `ประจำวันที่ ${dateLabel} • อัปเดตอัตโนมัติ`;
+      const dateLabel = liveJson.date || absentJson.date;
+      const time = new Date().toLocaleTimeString('th-TH', {
+        timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit'
+      });
+      const refreshed = liveJson.success && absentJson.success ? 'อัปเดต ' + time + ' น.' : 'โหลดข้อมูลไม่ครบ';
+      elDate.textContent = [dateLabel, refreshed].filter(Boolean).join(' · ');
     }
 
     const searchInput = document.getElementById('todaySearchInput');
