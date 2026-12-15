@@ -149,27 +149,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   populateAbsentClassFilter();
   updateClassFilterOptions();
 
-  await Promise.allSettled([
-    loadAllClassrooms(),
-    loadOverview(),
-    loadStudents(),
-    loadAbsentList(),
-    loadLiveScans(true),
-    loadBots(),
-    currentUserProfile.role === 'teacher' ? loadTodayView(false) : Promise.resolve()
-  ]);
   setupLiveScanControls();
-
-  // อัปเดตข้อมูลเบื้องหลังอัตโนมัติทุก 20 วินาที (เมื่อแท็บเปิดอยู่) ไม่ต้องคอยกดรีเฟรชเอง
-  setInterval(() => {
-    if (document.hidden) return;
-    if (currentUserProfile?.role === 'teacher') {
-      loadTodayView(false);
-    } else {
-      loadOverview();
-      loadAbsentList();
-    }
-  }, 20000);
+  loadAllClassrooms();
+  refreshVisibleReports();
+  setInterval(refreshVisibleReports, 20000);
 });
 
 /**
@@ -264,18 +247,45 @@ const VIEW_CONFIG = {
   }
 };
 
+let activeView = 'dashboard';
+const pendingReports = new Set();
+
+async function refreshReport(name, load) {
+  if (pendingReports.has(name)) return;
+  pendingReports.add(name);
+  try {
+    await load();
+  } finally {
+    pendingReports.delete(name);
+  }
+}
+
+function refreshVisibleReports() {
+  if (document.hidden) return;
+  if (activeView === 'dashboard') {
+    refreshReport('overview', loadOverview);
+    if (currentUserProfile?.role === 'admin') refreshReport('peak', loadPeakHours);
+  }
+  if (activeView === 'today') refreshReport('today', loadTodayView);
+  if (currentUserProfile?.role === 'admin' && ['dashboard', 'absent'].includes(activeView)) {
+    refreshReport('absent', () => loadAbsentList(document.getElementById('absentClassFilter')?.value || ''));
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!currentUserProfile || document.hidden || document.getElementById('authGateOverlay')) return;
+  if (activeView === 'live' && !isLiveFeedPaused) loadLiveScans(false);
+  else refreshVisibleReports();
+});
+
 function switchView(viewName) {
   if (viewName === 'admin-users' && currentUserProfile?.role !== 'admin') {
     viewName = 'dashboard';
   }
   if (!VIEW_CONFIG[viewName]) viewName = 'dashboard';
-  if (viewName === 'admin-users') {
-    loadAdminUsers();
-  } else if (viewName === 'today') {
-    loadTodayView(false);
-  } else if (viewName === 'bots') {
-    loadBots();
-  }
+  activeView = viewName;
+  clearInterval(livePollingTimer);
+  livePollingTimer = null;
 
   // 1. Update Sections Visibility
   Object.keys(VIEW_CONFIG).forEach(key => {
@@ -283,10 +293,8 @@ function switchView(viewName) {
     if (el) {
       if (key === viewName) {
         el.classList.remove('hidden');
-        el.classList.add('view-anim');
       } else {
         el.classList.add('hidden');
-        el.classList.remove('view-anim');
       }
     }
   });
@@ -325,14 +333,15 @@ function switchView(viewName) {
     startLivePolling();
   } else if (viewName === 'bots') {
     loadBots();
-  } else if (viewName === 'absent') {
-    loadAbsentList();
+  } else if (viewName === 'students') {
+    loadStudents();
+  } else if (viewName === 'admin-users') {
+    loadAdminUsers();
+  } else {
+    refreshVisibleReports();
   }
 
-  // Scroll to top
-  window.scrollTo({ top: 0, behavior: 'smooth' });
-
-  if (window.lucide) lucide.createIcons();
+  window.scrollTo({ top: 0, behavior: 'instant' });
 };
 
 /**
@@ -408,6 +417,17 @@ function renderLeaderboard(data) {
 /**
  * Render Peak Scanning Hours Distribution
  */
+async function loadPeakHours() {
+  try {
+    const response = await window.authFetch('/api/scans/live?limit=250');
+    const result = await response.json();
+    if (!result.success) throw new Error('Scan data unavailable');
+    renderPeakHours(result.data);
+  } catch {
+    document.getElementById('dashboardPeakHours').textContent = 'ไม่สามารถโหลดช่วงเวลาสแกนได้';
+  }
+}
+
 function renderPeakHours(scans) {
   const container = document.getElementById('dashboardPeakHours');
   if (!container) return;
@@ -425,7 +445,7 @@ function renderPeakHours(scans) {
   ];
 
   scans.forEach(s => {
-    const time = s.scanTime || (s.timestamp ? s.timestamp.split(' ')[1] : '');
+    const time = s.scanTime || s.time || (s.timestamp ? s.timestamp.split(' ')[1] : '');
     if (!time) return;
     const t = time.slice(0, 5);
     for (const b of buckets) {
@@ -608,7 +628,14 @@ function setupEventListeners() {
 
     try {
       await window.authFetch('/api/refresh', { method: 'POST' });
-      await Promise.all([loadAllClassrooms(), loadOverview(), loadStudents(), loadAbsentList()]);
+      await Promise.all([
+        loadAllClassrooms(), loadOverview(),
+        activeView === 'students' && loadStudents(),
+        activeView === 'live' && loadLiveScans(true),
+        activeView === 'today' && loadTodayView(),
+        activeView === 'dashboard' && currentUserProfile?.role === 'admin' && loadPeakHours(),
+        loadAbsentList(document.getElementById('absentClassFilter')?.value || '')
+      ]);
       Swal.fire({
         icon: 'success',
         title: 'รีเฟรชสำเร็จ!',
@@ -769,6 +796,7 @@ function renderInitialSkeletons() {
   });
 }
 
+let lastOverviewContent = '';
 async function loadOverview() {
   try {
     const res = await window.authFetch('/api/overview');
@@ -776,6 +804,13 @@ async function loadOverview() {
     if (!result.success) return;
 
     overviewData = result.data;
+    const { lastUpdated, ...metrics } = overviewData;
+    if (lastUpdated) {
+      const dt = new Date(lastUpdated);
+      document.getElementById('lastUpdatedText').textContent = `อัปเดต: ${dt.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })}`;
+    }
+    const content = JSON.stringify(metrics);
+    if (content === lastOverviewContent) return;
 
     // อัปเดตตัวเลข KPI พร้อม Fade-in นุ่มๆ
     const kpiIds = [
@@ -808,10 +843,6 @@ async function loadOverview() {
       });
     }
 
-    if (overviewData.lastUpdated) {
-      const dt = new Date(overviewData.lastUpdated);
-      document.getElementById('lastUpdatedText').innerText = `อัปเดต: ${dt.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })}`;
-    }
 
     // อัปเดตตัวเลือกห้องเรียนใน Dropdown ค้นหา
     updateClassFilterOptions();
@@ -819,6 +850,7 @@ async function loadOverview() {
     // วาดกราฟ & Leaderboard
     renderCharts(overviewData);
     renderLeaderboard(overviewData);
+    lastOverviewContent = content;
   } catch (err) {
     console.error('Error loading overview:', err);
   }
@@ -895,6 +927,7 @@ function renderCharts(data) {
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      animation: false,
       plugins: {
         legend: {
           position: 'bottom',
@@ -929,6 +962,7 @@ function renderCharts(data) {
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      animation: false,
       plugins: {
         legend: { display: false },
         tooltip: {
@@ -2407,8 +2441,13 @@ async function checkBotQuota(id) {
 let livePollingTimer = null;
 let isLiveFeedPaused = false;
 let previousScanTotal = 0;
+let scanRequestId = 0;
+let scanPending = false;
+let lastScanContent = '';
 
 async function loadLiveScans(isFirst = false) {
+  const requestId = ++scanRequestId;
+  scanPending = true;
   try {
     const searchVal = (document.getElementById('liveSearchInput')?.value || '').trim();
     const classVal = (document.getElementById('liveClassFilter')?.value || '').trim();
@@ -2423,6 +2462,12 @@ async function loadLiveScans(isFirst = false) {
     const res = await window.authFetch(`/api/scans/live?${params.toString()}`);
     const result = await res.json();
     if (!result.success) return;
+
+    if (requestId !== scanRequestId || activeView !== 'live') return;
+    // Avoid rebuilding up to 250 table rows and mobile cards on unchanged polls.
+    const content = JSON.stringify([result.date, result.totalScanned, result.latestTime,
+      result.latestStudent, result.teacherStats, result.classroomStats, result.data]);
+    if (content === lastScanContent) return;
 
     // อัปเดตตัวเลขการสแกนสด
     const badge = document.getElementById('liveScanBadge');
@@ -2458,7 +2503,7 @@ async function loadLiveScans(isFirst = false) {
       showNewScanToast(`มีนักเรียนสแกนเข้ามาใหม่ +${diff} คน! (${result.latestStudent})`);
     }
     previousScanTotal = result.totalScanned;
-    renderPeakHours(result.data || []);
+
 
     // เติมตัวเลือก Dropdown อาจารย์ผู้สแกน และห้องเรียน
     populateLiveFilters(result.teacherStats || [], result.classroomStats || {});
@@ -2518,7 +2563,7 @@ async function loadLiveScans(isFirst = false) {
             </td>
             <td class="py-3 px-4 text-center">
               <span class="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200 shadow-2xs">
-                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping"></span>
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
                 <span>สแกนผ่าน</span>
               </span>
             </td>
@@ -2561,7 +2606,7 @@ async function loadLiveScans(isFirst = false) {
                 <span class="truncate">ผู้สแกน: <strong class="text-slate-700">${escapeHtml(s.teacherName)}</strong></span>
               </div>
               <span class="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping"></span>
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
                 <span>สแกนผ่าน</span>
               </span>
             </div>
@@ -2571,8 +2616,11 @@ async function loadLiveScans(isFirst = false) {
     }
 
     if (window.lucide) lucide.createIcons();
+    lastScanContent = content;
   } catch (err) {
     console.error('Error loading live scans:', err);
+  } finally {
+    if (requestId === scanRequestId) scanPending = false;
   }
 }
 
@@ -2617,7 +2665,7 @@ function populateLiveFilters(teacherStats, classroomStats) {
 function startLivePolling() {
   if (livePollingTimer) clearInterval(livePollingTimer);
   livePollingTimer = setInterval(() => {
-    if (!isLiveFeedPaused) {
+    if (!isLiveFeedPaused && !document.hidden && activeView === 'live' && !scanPending) {
       loadLiveScans(false);
     }
   }, 5000);
@@ -2854,7 +2902,6 @@ function openMobileDrawer() {
     backdrop.classList.remove('opacity-0');
     panel.classList.remove('translate-x-full');
   });
-  if (window.lucide) lucide.createIcons();
 }
 
 function closeMobileDrawer() {

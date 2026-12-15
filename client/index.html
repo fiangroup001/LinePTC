@@ -50,13 +50,6 @@
     .safe-area-bottom {
       padding-bottom: max(env(safe-area-inset-bottom, 12px), 12px);
     }
-    .view-anim {
-      animation: viewFadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-    }
-    @keyframes viewFadeIn {
-      from { opacity: 0; transform: translateY(6px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
     .card-lift {
       transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1);
     }
@@ -290,7 +283,7 @@
     <div class="flex-1 flex flex-col min-w-0 pb-20 md:pb-8">
 
       <!-- Top Sticky App Bar (With Mobile Notch / Front Camera Protection) -->
-      <header class="bg-white/95 backdrop-blur-md border-b border-slate-200/90 sticky top-0 z-30 shadow-2xs pt-[max(env(safe-area-inset-top,0px),10px)] transition-all">
+      <header class="bg-white border-b border-slate-200/90 sticky top-0 z-30 shadow-2xs pt-[max(env(safe-area-inset-top,0px),10px)]">
         <div class="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-2 sm:py-0">
           <div class="flex justify-between items-center min-h-[3.5rem] sm:h-16">
             
@@ -342,7 +335,7 @@
         <!-- ======================================================== -->
         <!-- VIEW 1: DEDICATED FULL-PAGE DASHBOARD (สถิติการเข้าแถว) -->
         <!-- ======================================================== -->
-        <section id="viewDashboard" class="view-panel view-anim space-y-6">
+        <section id="viewDashboard" class="view-panel space-y-6">
           
           <!-- Dashboard Header Banner -->
           <div class="overview-heading">
@@ -555,7 +548,7 @@
         <!-- ======================================================== -->
         <!-- VIEW 2: DIRECTORY & STUDENT SEARCH (ทะเบียนนักศึกษา) -->
         <!-- ======================================================== -->
-        <section id="viewStudents" class="view-panel view-anim space-y-4 hidden">
+        <section id="viewStudents" class="view-panel space-y-4 hidden">
           <div class="bg-white p-4 sm:p-6 rounded-3xl border border-slate-200/90 shadow-xs space-y-4">
             
             <div class="section-heading">
@@ -671,7 +664,7 @@
         <!-- ======================================================== -->
         <!-- VIEW 3: LIVE SCAN FEED (คนมาเข้าแถววันนี้ แบบเรียลไทม์) -->
         <!-- ======================================================== -->
-        <section id="viewLiveScans" class="view-panel view-anim space-y-5 hidden">
+        <section id="viewLiveScans" class="view-panel space-y-5 hidden">
           
           <!-- Live Header & Summary Bar -->
           <div class="section-heading">
@@ -801,7 +794,7 @@
         <!-- ======================================================== -->
         <!-- VIEW 4: ABSENTEE MANAGEMENT (รายงานคนไม่มาเข้าแถววันนี้) -->
         <!-- ======================================================== -->
-        <section id="viewAbsent" class="view-panel view-anim space-y-5 hidden">
+        <section id="viewAbsent" class="view-panel space-y-5 hidden">
           
           <div class="section-heading">
             <div>
@@ -893,7 +886,7 @@
         <!-- ======================================================== -->
         <!-- VIEW 5: LINE BOT & AUTOMATION (จัดการบอต & แจ้งเตือนกลุ่ม) -->
         <!-- ======================================================== -->
-        <section id="viewBotConfig" class="view-panel view-anim space-y-5 hidden">
+        <section id="viewBotConfig" class="view-panel space-y-5 hidden">
           
           <div class="section-heading">
             <div>
@@ -999,7 +992,7 @@
         <!-- ======================================================== -->
         <!-- VIEW: TEACHER TODAY (รวมคนมาเข้าแถวสด + ขาดแถววันนี้) -->
         <!-- ======================================================== -->
-        <section id="viewTeacherToday" class="view-panel view-anim space-y-4 sm:space-y-5 hidden">
+        <section id="viewTeacherToday" class="view-panel space-y-4 sm:space-y-5 hidden">
           <!-- Hero Header -->
           <div class="daily-summary space-y-4">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1111,7 +1104,7 @@
         <!-- ======================================================== -->
         <!-- VIEW 6: ADMIN USER MANAGEMENT (จัดการสิทธิ์อีเมลอาจารย์) -->
         <!-- ======================================================== -->
-        <section id="viewAdminUsers" class="view-panel view-anim space-y-6 hidden">
+        <section id="viewAdminUsers" class="view-panel space-y-6 hidden">
           <div class="section-heading">
             <div class="space-y-1">
               <div class="overview-context">
@@ -1151,7 +1144,7 @@
   </div>
 
   <!-- Mobile Floating Bottom App Bar / Navigation Dock (SVG Icons) -->
-  <nav id="mobileBottomDock" class="hidden md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-xl border-t border-slate-200/90 shadow-[0_-6px_25px_rgba(0,0,0,0.08)] pb-[max(env(safe-area-inset-bottom,0px),8px)] pt-1">
+  <nav id="mobileBottomDock" class="hidden md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200/90 shadow-[0_-6px_25px_rgba(0,0,0,0.08)] pb-[max(env(safe-area-inset-bottom,0px),8px)] pt-1">
     <div id="mobileBottomNavGrid" class="grid grid-cols-5 h-16 items-center px-1">
       
       <!-- 1. แดชบอร์ด -->
