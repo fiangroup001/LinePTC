@@ -11,7 +11,14 @@ import {
   createOverviewCard,
   createHelpCard
 } from '../templates/flexCards.js';
-import { recordKnownGroup, getBotData, upsertBot } from '../services/botConfigService.js';
+import {
+  recordKnownGroup,
+  getBotData,
+  getGlobalBotSettings,
+  upsertBot,
+  consumeTeacherBindCode
+} from '../services/botConfigService.js';
+import { createClassroomAlertMessage } from '../services/notificationService.js';
 import { normalizeClassroomName } from '../services/userProfileService.js';
 import { requireAuth } from '../middleware/auth.js';
 
@@ -58,22 +65,53 @@ async function handleEvent(event) {
   }
 
   try {
-    // ตรวจสอบคำสั่งผูก LINE (ส่วนตัวครู หรือ กลุ่ม) กับห้องเรียนอัตโนมัติ (เช่น "ผูกห้อง ชทค.3/1")
-    const bindMatch = userText.match(/^ผูกห้อง\s+(.+)$/i);
-    if (bindMatch) {
-      const targetId = (event.source && (event.source.groupId || event.source.userId)) || '';
+    // ตรวจสอบคำสั่งผูกบัญชีครูด้วย One-Time Bind Code (เช่น "ผูกบัญชี 482910" หรือ "482910")
+    const bindCodeMatch = userText.match(/^(?:ผูกบัญชี|bind)\s*(\d{6})$/i) || userText.match(/^(\d{6})$/);
+    if (bindCodeMatch) {
+      const code = bindCodeMatch[1];
+      const targetId = (event.source && (event.source.userId || event.source.groupId)) || '';
       if (!targetId) {
         return client.replyMessage({
           replyToken,
-          messages: [{ type: 'text', text: 'ไม่สามารถอ่านรหัสผู้ใช้งานหรือกลุ่มได้ กรุณาลองใหม่อีกครั้ง' }]
+          messages: [{ type: 'text', text: 'ไม่สามารถอ่านรหัส LINE ของคุณได้ กรุณาลองใหม่อีกครั้ง' }]
         });
       }
-      const requestedRoom = bindMatch[1].trim();
-      const targetNorm = normalizeClassroomName(requestedRoom);
-      const botData = await getBotData();
-      const matchedBots = (botData.bots || []).filter(
-        b => normalizeClassroomName(b.classroom) === targetNorm
-      );
+
+      const bindInfo = await consumeTeacherBindCode(code);
+      if (!bindInfo) {
+        return client.replyMessage({
+          replyToken,
+          messages: [
+            {
+              type: 'text',
+              text: 'รหัสผูกบัญชีไม่ถูกต้อง หรือถูกใช้งานไปแล้ว กรุณากดขอรหัสใหม่จากหน้าเว็บในบัญชีอาจารย์ครับ'
+            }
+          ]
+        });
+      }
+      if (bindInfo.expired) {
+        return client.replyMessage({
+          replyToken,
+          messages: [
+            {
+              type: 'text',
+              text: 'รหัสผูกบัญชีหมดอายุแล้ว (เกิน 10 นาที) กรุณากดขอรหัสใหม่จากหน้าเว็บในบัญชีอาจารย์ครับ'
+            }
+          ]
+        });
+      }
+
+      const classrooms = Array.isArray(bindInfo.classrooms) ? bindInfo.classrooms : [];
+      if (classrooms.length === 0) {
+        return client.replyMessage({
+          replyToken,
+          messages: [{ type: 'text', text: 'ไม่พบห้องที่ปรึกษาในบัญชีของคุณ กรุณาเลือกห้องในหน้าเว็บก่อนครับ' }]
+        });
+      }
+
+      const allowedSet = new Set(classrooms.map(normalizeClassroomName));
+      const [botData, globalSettings] = await Promise.all([getBotData(), getGlobalBotSettings()]);
+      const matchedBots = (botData.bots || []).filter(b => allowedSet.has(normalizeClassroomName(b.classroom)));
 
       if (matchedBots.length === 0) {
         return client.replyMessage({
@@ -81,7 +119,7 @@ async function handleEvent(event) {
           messages: [
             {
               type: 'text',
-              text: `ไม่พบบอตของห้อง "${requestedRoom}" ในระบบครับ\nกรุณาให้แอดมินหรือครูที่ปรึกษาสร้างบอตของห้องนี้ในหน้าเว็บก่อน หรือคัดลอกรหัสนี้ไปวางในระบบ:\n${targetId}`
+              text: `ยังไม่มีบอตของห้อง ${classrooms.join(', ')} ในระบบ กรุณาแจ้งผู้ดูแลระบบ (Admin) ให้สร้างบอตประจำห้องก่อนครับ`
             }
           ]
         });
@@ -91,40 +129,58 @@ async function handleEvent(event) {
         await upsertBot({ ...b, targetGroupId: targetId, enabled: true });
       }
 
-      const targetTypeLabel = event.source.groupId ? 'กลุ่มนี้' : 'LINE ส่วนตัวของคุณ';
+      const boundRooms = matchedBots.map(b => b.classroom).join(', ');
       return client.replyMessage({
         replyToken,
         messages: [
           {
             type: 'text',
-            text: `ผูกบัญชีสำเร็จ! บอตห้อง ${matchedBots[0].classroom} เชื่อมต่อกับ${targetTypeLabel}เรียบร้อยแล้ว\nระบบจะส่งรายงานเข้าแถวอัตโนมัติเวลา ${matchedBots[0].time || '08:30'} น. ทุกวันทำการครับ`
+            text: `เชื่อมต่อ LINE ส่วนตัวสำเร็จ!\nห้องที่ปรึกษา: ${boundRooms}\nระบบจะส่งรายงานเข้าแถวอัตโนมัติเวลา ${globalSettings.time || '08:30'} น. ทุกวันทำการครับ`
           }
         ]
       });
     }
 
-    // ตรวจสอบคำสั่งถาม Group ID / User ID ใน LINE
+    // ตรวจสอบคำสั่งถาม User ID / Group ID ใน LINE
     if (/^(group\s*id|user\s*id|ไอดีกลุ่ม|ไอดีของฉัน|รหัสกลุ่ม|id\s*กลุ่ม|กลุ่ม\s*id|ไอดี)$/i.test(userText)) {
-      if (event.source && event.source.groupId) {
-        return client.replyMessage({
-          replyToken,
-          messages: [
-            {
-              type: 'text',
-              text: `Group ID ของกลุ่มนี้คือ:\n${event.source.groupId}\n\n(ระบบได้บันทึกรหัสกลุ่มนี้ลงฐานข้อมูลและหน้าเว็บ Dashboard ให้เรียบร้อยแล้วครับ)`
-            }
-          ]
-        });
-      }
       if (event.source && event.source.userId) {
         return client.replyMessage({
           replyToken,
           messages: [
             {
               type: 'text',
-              text: `LINE User ID ของคุณคือ:\n${event.source.userId}\n\nนำรหัสนี้ไปวางในช่อง LINE User ID / Group ID หรือพิมพ์ "ผูกห้อง ชื่อห้อง" เพื่อเชื่อมอัตโนมัติได้เลยครับ`
+              text: `LINE User ID ของคุณคือ:\n${event.source.userId}\n\n(แนะนำให้กดปุ่ม "เชื่อมต่อ LINE ส่วนตัว" ในหน้าเว็บเพื่อรับรหัส 6 หลักสำหรับผูกอัตโนมัติอย่างปลอดภัย)`
             }
           ]
+        });
+      }
+      if (event.source && event.source.groupId) {
+        return client.replyMessage({
+          replyToken,
+          messages: [
+            {
+              type: 'text',
+              text: `Group ID ของกลุ่มนี้คือ:\n${event.source.groupId}`
+            }
+          ]
+        });
+      }
+    }
+
+    // หากครูผูก LINE ส่วนตัวแล้ว สามารถพิมพ์ "สรุปวันนี้" เพื่อดู Flex Card ห้องตัวเองได้ฟรี (Reply Message)
+    const senderUserId = event.source?.userId || '';
+    if (senderUserId && /^(สรุปวันนี้|เช็กแถว|เช็คแถว|รายงานวันนี้)$/i.test(userText)) {
+      const [botData, globalSettings] = await Promise.all([getBotData(), getGlobalBotSettings()]);
+      const teacherBots = (botData.bots || []).filter(b => b.targetGroupId === senderUserId);
+      if (teacherBots.length > 0) {
+        const flex = await createClassroomAlertMessage({
+          ...teacherBots[0],
+          alertType: globalSettings.alertType || teacherBots[0].alertType || 'present_absent',
+          calcMode: globalSettings.calcMode || teacherBots[0].calcMode || 'realtime'
+        });
+        return client.replyMessage({
+          replyToken,
+          messages: [flex]
         });
       }
     }

@@ -1,8 +1,18 @@
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { supabase, isSupabaseConfigured } from './supabaseClient.js';
 import { resetBotSentHistory } from './schedulerService.js';
+
+const GLOBAL_SCHEDULE_ID = '__system_global_schedule';
+const BIND_CODE_PREFIX = '__system_bind_';
+const DEFAULT_GLOBAL_SETTINGS = {
+  enabled: true,
+  time: '08:30',
+  alertType: 'present_absent',
+  calcMode: 'realtime'
+};
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -491,4 +501,172 @@ export async function bulkDeleteBots(botIds) {
   }
 
   return { success: true, count: cleanIds.length };
+}
+
+/**
+ * ดึงการตั้งค่าเวลาและรูปแบบส่งแจ้งเตือนส่วนกลาง (ใช้ร่วมกันทุกบอต)
+ */
+export async function getGlobalBotSettings() {
+  const local = readLocalFile();
+  let settings = { ...DEFAULT_GLOBAL_SETTINGS, ...(local.globalSettings || {}) };
+
+  if (isSupabaseConfigured() && supabase) {
+    try {
+      const fetchPromise = supabase
+        .from('bot_configs')
+        .select('*')
+        .eq('id', GLOBAL_SCHEDULE_ID)
+        .maybeSingle();
+      const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 5000));
+      const res = await Promise.race([fetchPromise, timeoutPromise]);
+      if (res?.data) {
+        const mapped = mapFromSupabase(res.data);
+        settings = {
+          enabled: res.data.enabled !== false,
+          time: mapped.time || '08:30',
+          alertType: mapped.alertType || 'present_absent',
+          calcMode: mapped.calcMode || 'realtime',
+          updatedAt: mapped.updatedAt
+        };
+        local.globalSettings = settings;
+        writeLocalFile(local);
+      }
+    } catch {
+      // Fallback to local
+    }
+  }
+
+  return settings;
+}
+
+/**
+ * บันทึกการตั้งค่าเวลาและรูปแบบส่งแจ้งเตือนส่วนกลาง (Admin Only)
+ */
+export async function saveGlobalBotSettings(input = {}) {
+  const current = await getGlobalBotSettings();
+  const cleanTime = /^\d{2}:\d{2}$/.test(String(input.time || '').trim())
+    ? String(input.time).trim()
+    : (current.time || '08:30');
+
+  const nextSettings = {
+    enabled: input.enabled !== undefined ? Boolean(input.enabled) : current.enabled,
+    time: cleanTime,
+    alertType: String(input.alertType || current.alertType || 'present_absent').trim(),
+    calcMode: String(input.calcMode || current.calcMode || 'realtime').trim(),
+    updatedAt: new Date().toISOString()
+  };
+
+  const local = readLocalFile();
+  local.globalSettings = nextSettings;
+  writeLocalFile(local);
+
+  if (isSupabaseConfigured() && supabase) {
+    await runSupabaseMutation(
+      supabase.from('bot_configs').upsert({
+        id: GLOBAL_SCHEDULE_ID,
+        name: 'Global Bot Schedule',
+        channel_access_token: '',
+        target_group_id: '',
+        classroom: '__system__',
+        time: nextSettings.time,
+        alert_type: `${nextSettings.alertType}|${nextSettings.calcMode}`,
+        enabled: nextSettings.enabled,
+        updated_at: nextSettings.updatedAt
+      }),
+      'save global bot settings'
+    );
+  }
+
+  return nextSettings;
+}
+
+/**
+ * สร้างรหัสยืนยันแบบใช้ครั้งเดียว (One-Time Bind Code 6 หลัก) สำหรับให้ครูผูก LINE ส่วนตัว
+ */
+export async function createTeacherBindCode({ email, classrooms = [] }) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail) throw new Error('ไม่พบอีเมลผู้ใช้งาน');
+
+  const code = String(crypto.randomInt(100000, 1000000));
+  const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+  const id = `${BIND_CODE_PREFIX}${code}`;
+  const roomsJson = JSON.stringify(Array.isArray(classrooms) ? classrooms : []);
+
+  const local = readLocalFile();
+  if (!local.bindCodes || typeof local.bindCodes !== 'object') local.bindCodes = {};
+  // ล้างรหัสที่หมดอายุแล้วใน local
+  const nowMs = Date.now();
+  for (const [k, v] of Object.entries(local.bindCodes)) {
+    if (!v?.expiresAt || new Date(v.expiresAt).getTime() <= nowMs) {
+      delete local.bindCodes[k];
+    }
+  }
+  local.bindCodes[code] = { email: cleanEmail, classrooms, expiresAt };
+  writeLocalFile(local);
+
+  if (isSupabaseConfigured() && supabase) {
+    await runSupabaseMutation(
+      supabase.from('bot_configs').upsert({
+        id,
+        name: cleanEmail,
+        channel_access_token: '',
+        target_group_id: expiresAt,
+        classroom: roomsJson,
+        time: '08:30',
+        alert_type: 'bind_code',
+        enabled: true,
+        updated_at: new Date().toISOString()
+      }),
+      'create bind code'
+    );
+  }
+
+  return { code, expiresAt, expiresInMinutes: 10 };
+}
+
+/**
+ * ตรวจสอบและใช้รหัส One-Time Bind Code (ใช้ได้ครั้งเดียวภายใน 10 นาที)
+ */
+export async function consumeTeacherBindCode(rawCode) {
+  const code = String(rawCode || '').trim();
+  if (!/^\d{6}$/.test(code)) return null;
+
+  const id = `${BIND_CODE_PREFIX}${code}`;
+  let record = null;
+
+  if (isSupabaseConfigured() && supabase) {
+    try {
+      const { data } = await supabase
+        .from('bot_configs')
+        .select('*')
+        .eq('id', id)
+        .maybeSingle();
+      if (data) {
+        let classrooms = [];
+        try { classrooms = JSON.parse(data.classroom || '[]'); } catch {}
+        record = {
+          email: data.name || '',
+          classrooms: Array.isArray(classrooms) ? classrooms : [],
+          expiresAt: data.target_group_id || ''
+        };
+        await supabase.from('bot_configs').delete().eq('id', id).catch(() => {});
+      }
+    } catch {}
+  }
+
+  const local = readLocalFile();
+  if (!record && local.bindCodes && local.bindCodes[code]) {
+    record = local.bindCodes[code];
+  }
+  if (local.bindCodes && local.bindCodes[code]) {
+    delete local.bindCodes[code];
+    writeLocalFile(local);
+  }
+
+  if (!record || !record.expiresAt) return null;
+  if (new Date(record.expiresAt).getTime() <= Date.now()) {
+    return { expired: true };
+  }
+
+  return record;
 }

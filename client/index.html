@@ -907,9 +907,9 @@
                 <i data-lucide="bell-ring" class="w-5 h-5 text-indigo-600 stroke-[2]"></i>
                 <span>การแจ้งเตือนผ่าน LINE</span>
               </h3>
-              <p id="botViewSubtitle" class="text-xs text-slate-500 mt-0.5">กำหนดห้องเรียนและรูปแบบรายงานสำหรับแต่ละกลุ่ม</p>
+              <p id="botViewSubtitle" class="text-xs text-slate-500 mt-0.5">ส่งรายงานเข้า LINE ส่วนตัวของครูที่ปรึกษาแยกตาม 10 แผนกวิชา (112 ห้อง)</p>
             </div>
-            <div class="flex flex-wrap items-center gap-2">
+            <div id="botAdminHeaderActions" class="flex flex-wrap items-center gap-2">
               <button id="btnOpenBulkModal" class="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold border border-slate-200 transition flex items-center space-x-1.5 cursor-pointer active:scale-95">
                 <i data-lucide="layers" class="w-3.5 h-3.5 stroke-[2]"></i>
                 <span>ตั้งค่าพร้อมกันหลายตัว</span>
@@ -921,38 +921,107 @@
             </div>
           </div>
 
-          <!-- Quota Notice Card -->
-          <div class="bg-white border border-slate-200 p-4 rounded-2xl flex items-start space-x-3 text-sm text-slate-800">
-            <i data-lucide="info" class="w-4 h-4 text-indigo-600 shrink-0 mt-0.5 stroke-[2]"></i>
-            <div class="space-y-1">
-              <div class="font-bold">กำหนดการส่งรายงานอัตโนมัติ</div>
-              <p class="text-slate-600 leading-relaxed">ตั้งเวลาบอตให้ตรงกับรอบส่งของระบบ และตรวจสอบผู้รับก่อนส่งรายงานผ่าน LINE</p>
+          <!-- Admin Global Control Card (ตั้งเวลาและรูปแบบกลางที่เดียวสำหรับทุกบอต) -->
+          <div id="botGlobalControlCard" class="bg-white border border-slate-200 rounded-3xl p-4 sm:p-5 shadow-xs space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
+              <div class="flex items-center space-x-2.5">
+                <div class="w-9 h-9 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                  <i data-lucide="sliders" class="w-4 h-4 stroke-[2]"></i>
+                </div>
+                <div>
+                  <h4 class="font-bold text-sm text-slate-900">ศูนย์ควบคุมเวลาและส่งอัตโนมัติ (ใช้ร่วมกันทุกบอต)</h4>
+                  <p class="text-[11px] text-slate-500">ตั้งค่าที่เดียว บอตทั้ง 112 ห้องจะดึงเวลาและรูปแบบรายงานจากตรงนี้</p>
+                </div>
+              </div>
+              <label class="inline-flex items-center space-x-2.5 px-3 py-1.5 rounded-full bg-slate-50 border border-slate-200 cursor-pointer select-none">
+                <input type="checkbox" id="globalBotEnabled" checked class="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 cursor-pointer">
+                <span class="text-xs font-bold text-slate-700">เปิดส่งอัตโนมัติทั้งระบบ</span>
+              </label>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+              <div class="sm:col-span-3">
+                <label class="block text-xs font-semibold text-slate-600 mb-1">เวลาส่งประจำวัน</label>
+                <input type="time" id="globalBotTime" value="08:30" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white">
+              </div>
+              <div class="sm:col-span-4">
+                <label class="block text-xs font-semibold text-slate-600 mb-1">รูปแบบรายงานกลาง</label>
+                <select id="globalBotAlertType" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white">
+                  <option value="present_absent">มาเข้าแถว + ไม่มาเข้าแถว (แนะนำ)</option>
+                  <option value="absent_danger">ไม่มาเข้าแถว + ตกเกณฑ์ (&lt;80%)</option>
+                  <option value="all">ครบทุกรายการ (มา + ขาด + ตกเกณฑ์)</option>
+                  <option value="present_only">มาเข้าแถวเท่านั้น</option>
+                  <option value="absent_only">ไม่มาเข้าแถวเท่านั้น</option>
+                  <option value="danger_only">ตกเกณฑ์ (&lt;80%) เท่านั้น</option>
+                </select>
+              </div>
+              <div class="sm:col-span-3">
+                <label class="block text-xs font-semibold text-slate-600 mb-1">โหมดสถิติสะสม</label>
+                <select id="globalBotCalcMode" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white">
+                  <option value="realtime">เรียลไทม์ (+1 วันนี้)</option>
+                  <option value="daily_focus">เฉพาะประจำวัน</option>
+                  <option value="official_note">ตามข้อมูลหลัก</option>
+                </select>
+              </div>
+              <div class="sm:col-span-2">
+                <button type="button" id="btnSaveGlobalBotSettings" class="w-full py-2 px-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-xs transition flex items-center justify-center space-x-1.5 cursor-pointer active:scale-95">
+                  <i data-lucide="save" class="w-3.5 h-3.5 stroke-[2]"></i>
+                  <span>บันทึก</span>
+                </button>
+              </div>
             </div>
           </div>
 
-          <!-- Admin Search & Filter Bar (Admin Only) -->
+          <!-- Teacher Global Schedule & Connect LINE Card (Teacher Only) -->
+          <div id="botTeacherScheduleCard" class="hidden bg-white border border-slate-200 rounded-3xl p-4 sm:p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div class="flex items-start space-x-3">
+              <div class="w-10 h-10 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                <i data-lucide="clock" class="w-5 h-5 stroke-[2]"></i>
+              </div>
+              <div class="space-y-0.5">
+                <div class="flex flex-wrap items-center gap-2">
+                  <h4 class="font-bold text-sm text-slate-900">รับรายงานเข้า LINE ส่วนตัวอัตโนมัติ</h4>
+                  <span id="teacherGlobalStatusBadge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">ระบบเปิดใช้งาน</span>
+                </div>
+                <p class="text-xs text-slate-600">เวลาส่งประจำวัน: <strong id="teacherGlobalTimeText" class="text-indigo-700 font-mono">08:30 น.</strong> ทุกวันทำการ (กำหนดโดยผู้ดูแลระบบ)</p>
+              </div>
+            </div>
+            <button type="button" id="btnTeacherConnectLine" class="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl text-xs font-bold shadow-md shadow-emerald-600/20 inline-flex items-center justify-center space-x-1.5 transition cursor-pointer active:scale-95 shrink-0">
+              <i data-lucide="link" class="w-4 h-4 stroke-[2]"></i>
+              <span>เชื่อมต่อ LINE ส่วนตัว</span>
+            </button>
+          </div>
+
+          <!-- Admin Search & Filter Bar (10 แผนกวิชา) -->
           <div id="botAdminFilterBar" class="filter-row bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200 shadow-xs grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center">
-            <div class="relative sm:col-span-6">
+            <div class="relative sm:col-span-5">
               <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
               <input type="text" id="botSearchInput" aria-label="ค้นหาบอต" placeholder="ค้นหาชื่อบอต, ห้องเรียน, หรือแผนก..." class="w-full pl-10 pr-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition">
             </div>
-            <div class="sm:col-span-3">
-              <select id="botGradeFilter" aria-label="ระดับชั้นของบอต" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition cursor-pointer">
-                <option value="all">ทุกระดับชั้น / ทั้งวิทยาลัย</option>
+            <div class="sm:col-span-4">
+              <select id="botGradeFilter" aria-label="แผนกวิชาของบอต" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition cursor-pointer">
+                <option value="all">ทุกแผนกวิชา (112 ห้อง)</option>
+                <option value="ช่างไฟฟ้ากำลัง">ช่างไฟฟ้ากำลัง (ชฟ / สฟ)</option>
+                <option value="ช่างยนต์ / เทคนิคเครื่องกล">ช่างยนต์ / เทคนิคเครื่องกล (ชย / สย)</option>
+                <option value="ช่างอิเล็กทรอนิกส์">ช่างอิเล็กทรอนิกส์ (ชอ / สอ / สอพ)</option>
+                <option value="โยธา">โยธา (สธ)</option>
+                <option value="ช่างกลโรงงาน">ช่างกลโรงงาน (ชก / ทผ)</option>
+                <option value="ช่างเชื่อมโลหะ">ช่างเชื่อมโลหะ (ชช / ทล)</option>
+                <option value="ช่างก่อสร้าง">ช่างก่อสร้าง (ชส / สส)</option>
+                <option value="เทคนิคคอมพิวเตอร์">เทคนิคคอมพิวเตอร์ (ชทค / สทค)</option>
+                <option value="เทคโนโลยีสารสนเทศ">เทคโนโลยีสารสนเทศ (ชสร / สร)</option>
+                <option value="คอมฯ ธุรกิจ / ธุรกิจดิจิทัล">คอมฯ ธุรกิจ / ธุรกิจดิจิทัล (ชคธ / ทธด)</option>
+                <option value="การบัญชี">การบัญชี (บช)</option>
                 <option value="ภาพรวมทั้งวิทยาลัย">ภาพรวมทั้งวิทยาลัย</option>
-                <option value="ปวช.1">ปวช.1</option>
-                <option value="ปวช.2">ปวช.2</option>
-                <option value="ปวช.3">ปวช.3</option>
-                <option value="ปวส.1">ปวส.1</option>
-                <option value="ปวส.2">ปวส.2</option>
-                <option value="อื่นๆ">อื่นๆ / ไม่ระบุระดับชั้น</option>
+                <option value="อื่นๆ">อื่นๆ</option>
               </select>
             </div>
             <div class="sm:col-span-3">
               <select id="botStatusFilter" aria-label="สถานะบอต" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition cursor-pointer">
-                <option value="all">ทุกสถานะ (เปิด + ปิด)</option>
+                <option value="all">ทุกสถานะ</option>
                 <option value="active">เปิดทำงานเท่านั้น</option>
                 <option value="paused">ปิดพักชั่วคราวเท่านั้น</option>
+                <option value="unbound">รอครูเชื่อมต่อ LINE</option>
               </select>
             </div>
           </div>
@@ -1358,67 +1427,32 @@
           </div>
 
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">LINE User ID / Group ID <span class="text-slate-400 font-normal">(ไม่บังคับ — กรอกหรือไม่กรอกก็ได้)</span></label>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">LINE User ID ครูที่ปรึกษา <span class="text-slate-400 font-normal">(ไม่บังคับ — ปล่อยว่างให้ครูกดผูกเองได้)</span></label>
             <input type="text" id="modalGroupId" placeholder="เช่น U1234567890abcdef... (เว้นว่างไว้ก่อนได้)"
               class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs sm:text-sm font-mono focus:ring-2 focus:ring-indigo-500 focus:outline-none shadow-2xs">
           </div>
 
           <div class="p-3 rounded-xl bg-emerald-50/80 border border-emerald-200/70 text-[11px] text-emerald-900 space-y-1">
             <div class="font-bold flex items-center space-x-1.5">
-              <i data-lucide="clipboard-check" class="w-3.5 h-3.5 text-emerald-600"></i>
-              <span>วิธีเชื่อม LINE ส่วนตัวครูที่ปรึกษา (ง่ายที่สุด):</span>
+              <i data-lucide="shield-check" class="w-3.5 h-3.5 text-emerald-600"></i>
+              <span>การผูกบัญชีแบบปลอดภัย:</span>
             </div>
-            <p class="text-emerald-800/90 leading-relaxed">1. ให้ครูสแกน QR Code <strong>เพิ่มเพื่อนบอต</strong> ในแชทส่วนตัว<br>2. พิมพ์คำว่า <code class="px-1.5 py-0.5 bg-white rounded border border-emerald-200 font-mono">ผูกห้อง ชทค.3/1</code> (เปลี่ยนเป็นห้องของคุณ) หรือพิมพ์ <code class="px-1.5 py-0.5 bg-white rounded border border-emerald-200 font-mono">ไอดีของฉัน</code> เพื่อนำรหัสมาวาง</p>
+            <p class="text-emerald-800/90 leading-relaxed">เว้นช่อง LINE User ID ว่างไว้ แล้วให้ครูเข้าสู่ระบบในหน้าเว็บของตัวเองเพื่อกดปุ่ม <strong>"เชื่อมต่อ LINE ส่วนตัว"</strong> รับรหัสยืนยัน 6 หลักไปส่งในแชทบอต</p>
           </div>
         </div>
 
-        <!-- หมายเหตุสำหรับครูที่ปรึกษา (ซ่อนส่วนตั้งเวลา/รูปแบบ) -->
-        <div id="botTeacherScheduleNote" class="hidden p-3 rounded-2xl bg-indigo-50/80 border border-indigo-100 flex items-start space-x-2 text-xs text-indigo-800">
+        <!-- หมายเหตุเวลากลาง -->
+        <div id="botTeacherScheduleNote" class="p-3 rounded-2xl bg-indigo-50/80 border border-indigo-100 flex items-start space-x-2 text-xs text-indigo-800">
           <i data-lucide="clock" class="w-4 h-4 text-indigo-600 shrink-0 mt-0.5"></i>
-          <span><strong>หมายเหตุ:</strong> การกำหนดเวลาส่งและรูปแบบรายงานแจ้งเตือนจะถูกตั้งค่าโดยผู้ดูแลระบบ (Admin)</span>
+          <span><strong>หมายเหตุ:</strong> เวลาส่งและรูปแบบรายงานจะดึงจาก <strong>ศูนย์ควบคุมส่วนกลาง</strong> ด้านบนอัตโนมัติ</span>
         </div>
 
-        <!-- หมวดที่ 3: กำหนดเวลาและเงื่อนไขการส่งรายงาน (Admin Only) -->
-        <div id="botAdminSettingsSection" class="bg-slate-50/70 p-4 rounded-2xl border border-slate-200/80 space-y-3">
-          <div class="flex items-center space-x-2 text-xs font-bold text-slate-800">
-            <i data-lucide="sliders" class="w-4 h-4 text-blue-600 stroke-[2]"></i>
-            <span>3. กำหนดเวลาและเงื่อนไขการส่งรายงาน</span>
-          </div>
-
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">เวลาแจ้งเตือนประจำวัน <span class="text-rose-500">*</span></label>
-              <input type="time" id="modalTime" value="08:30" required
-                class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs sm:text-sm font-semibold focus:ring-2 focus:ring-indigo-500 focus:outline-none shadow-2xs">
-            </div>
-
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">เรื่องที่แจ้งเตือน (รูปแบบรายงาน) <span class="text-rose-500">*</span></label>
-              <select id="modalAlertType" required class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs sm:text-sm font-medium focus:ring-2 focus:ring-indigo-500 focus:outline-none shadow-2xs">
-                <option value="present_absent">1. คนมาเข้าแถว กับ คนที่ไม่มา (แนะนำ)</option>
-                <option value="absent_danger">2. คนไม่มาเข้าแถว กับ ตกเกณฑ์ (&lt;80%)</option>
-                <option value="all">3. สรุปครบทุกรายการ (มา + ขาด + ตกเกณฑ์)</option>
-                <option value="present_only">4. คนที่มาเข้าแถววันนี้ เท่านั้น</option>
-                <option value="absent_only">5. คนที่ไม่มาเข้าแถว เท่านั้น</option>
-                <option value="danger_only">6. นักเรียนที่ตกเกณฑ์ (&lt;80%) เท่านั้น</option>
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">โหมดการคำนวณสถิติสะสม <span class="text-rose-500">*</span></label>
-            <select id="modalCalcMode" required class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs sm:text-sm font-medium focus:ring-2 focus:ring-indigo-500 focus:outline-none shadow-2xs">
-              <option value="realtime">1. คำนวณสะสมแบบเรียลไทม์ (Auto-Calc บวกยอดวันนี้ให้อัตโนมัติ) - แนะนำ</option>
-              <option value="daily_focus">2. เน้นเฉพาะประจำวัน (Daily Focus - ไม่แสดงตัวเลขสะสมเทอม)</option>
-              <option value="official_note">3. สถิติตามชีตอาจารย์ + แจ้งหมายเหตุ (Official Sheet + Note)</option>
-            </select>
-            
-            <!-- คำอธิบายโหมดที่เลือก (Dynamic Info Callout) -->
-            <div class="mt-2 p-2.5 rounded-xl bg-blue-50/80 border border-blue-100 flex items-start space-x-2 text-[11px] text-blue-900">
-              <i data-lucide="info" class="w-4 h-4 text-blue-600 shrink-0 mt-0.5 stroke-[2]"></i>
-              <span id="modalCalcModeDesc">คำนวณบวกยอดเข้าแถวเช้านี้ (+1) ให้นักเรียนทันที เด็กเห็นยอดและเปอร์เซ็นต์ขยับทันที ไม่สับสน</span>
-            </div>
-          </div>
+        <!-- Hidden legacy inputs kept for compatibility -->
+        <div id="botAdminSettingsSection" class="hidden">
+          <input type="time" id="modalTime" value="08:30">
+          <select id="modalAlertType"><option value="present_absent" selected>present_absent</option></select>
+          <select id="modalCalcMode"><option value="realtime" selected>realtime</option></select>
+          <span id="modalCalcModeDesc"></span>
         </div>
 
         <!-- Modal Footer Actions -->
@@ -1553,6 +1587,55 @@
         </div>
         <button type="button" id="btnConfirmOnboarding" class="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs sm:text-sm font-bold shadow-md shadow-blue-600/25 cursor-pointer">
           ยืนยันเข้าสู่แดชบอร์ดห้อง
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================== -->
+  <!-- MODAL: TEACHER CONNECT PERSONAL LINE (รหัสยืนยัน 6 หลัก) -->
+  <!-- ======================================================== -->
+  <div id="teacherBindLineModal" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 hidden">
+    <div class="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl shadow-2xl p-6 space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div class="flex items-center space-x-3">
+          <div class="w-9 h-9 rounded-2xl bg-emerald-50 border border-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
+            <i data-lucide="link" class="w-4 h-4 stroke-[2]"></i>
+          </div>
+          <div>
+            <h3 class="font-bold text-base text-slate-900">เชื่อมต่อ LINE ส่วนตัว</h3>
+            <p class="text-xs text-slate-500">รหัสยืนยันใช้ครั้งเดียว (หมดอายุใน 10 นาที)</p>
+          </div>
+        </div>
+        <button type="button" id="btnCloseTeacherBindModal" class="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="space-y-3 text-center">
+        <div class="bg-slate-50 border border-dashed border-slate-300 rounded-2xl p-4 space-y-2">
+          <div class="text-[11px] font-semibold text-slate-500">คัดลอกข้อความด้านล่างส่งให้บอตใน LINE:</div>
+          <div id="teacherBindCommandText" class="text-2xl font-black font-mono tracking-wider text-indigo-700 select-all">ผูกบัญชี ------</div>
+          <button type="button" id="btnCopyBindCommand" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold inline-flex items-center space-x-1.5 transition cursor-pointer active:scale-95">
+            <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+            <span>คัดลอกข้อความ</span>
+          </button>
+        </div>
+
+        <a id="teacherBindAddBotLink" href="#" target="_blank" rel="noopener noreferrer" class="hidden w-full py-2.5 px-4 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-xl text-xs font-bold flex items-center justify-center space-x-1.5 transition">
+          <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+          <span>เปิดแชทบอต LineTrack PTC ใน LINE</span>
+        </a>
+
+        <p class="text-[11px] text-slate-500 leading-relaxed text-left bg-blue-50/70 border border-blue-100 rounded-xl p-3">
+          1. เปิดแชทบอต LineTrack PTC ใน LINE ของคุณ<br>
+          2. วางข้อความด้านบนแล้วกดส่ง ระบบจะเชื่อมห้องที่ปรึกษาให้อัตโนมัติทันที
+        </p>
+      </div>
+
+      <div class="pt-2 flex justify-end space-x-2 border-t border-slate-100">
+        <button type="button" id="btnRefreshAfterBind" class="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold cursor-pointer transition">
+          ส่งแล้ว • ตรวจสอบสถานะการเชื่อมต่อ
         </button>
       </div>
     </div>

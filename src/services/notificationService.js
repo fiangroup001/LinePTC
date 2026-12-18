@@ -1,6 +1,6 @@
 import { messagingApi } from '@line/bot-sdk';
 import axios from 'axios';
-import { getBotData, getBotById, updateLastSent } from './botConfigService.js';
+import { getBotData, getBotById, getGlobalBotSettings, updateLastSent } from './botConfigService.js';
 import { getAbsentReport } from './absentService.js';
 import { loadAllStudents } from './attendanceService.js';
 import { getLiveScanFeed } from './scanService.js';
@@ -732,14 +732,24 @@ export async function sendNotification(botConfig) {
  * ฟังก์ชันทดสอบยิงแจ้งเตือนทันที
  */
 export async function testSendBot(botId) {
-  const bot = await getBotById(botId);
+  const [bot, globalSettings] = await Promise.all([
+    getBotById(botId),
+    getGlobalBotSettings()
+  ]);
   if (!bot) {
     throw new Error('ไม่พบบอต ID นี้ในระบบ');
   }
 
-  await sendNotification(bot);
+  const effectiveBot = {
+    ...bot,
+    time: globalSettings.time || bot.time || '08:30',
+    alertType: globalSettings.alertType || bot.alertType || 'present_absent',
+    calcMode: globalSettings.calcMode || bot.calcMode || 'realtime'
+  };
+
+  await sendNotification(effectiveBot);
   const roomName = bot.classroom && bot.classroom !== 'ทั้งหมด' ? `ห้อง ${bot.classroom}` : 'ภาพรวมทั้งวิทยาลัย';
-  return { success: true, message: `ส่งข้อความแจ้งเตือน (${roomName}) เข้ากลุ่ม LINE เรียบร้อยแล้ว!` };
+  return { success: true, message: `ส่งข้อความแจ้งเตือน (${roomName}) เข้า LINE เรียบร้อยแล้ว!` };
 }
 
 /**

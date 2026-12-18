@@ -13,6 +13,9 @@ import { getAbsentReport } from '../services/absentService.js';
 import {
   getBotData,
   getBotById,
+  getGlobalBotSettings,
+  saveGlobalBotSettings,
+  createTeacherBindCode,
   upsertBot,
   deleteBot,
   toggleBot,
@@ -762,17 +765,94 @@ async function assertBotAccess(botId, profile) {
 }
 
 /**
+ * ดึงการตั้งค่าเวลาและรูปแบบส่งแจ้งเตือนส่วนกลาง
+ */
+router.get('/bots/settings', requireOnboarded, async (req, res) => {
+  try {
+    const settings = await getGlobalBotSettings();
+    return res.json({ success: true, data: settings });
+  } catch (error) {
+    console.error('[API GET /bots/settings] Error:', error.message);
+    return res.status(500).json({ success: false, message: 'ไม่สามารถโหลดการตั้งค่าส่วนกลางได้' });
+  }
+});
+
+/**
+ * บันทึกการตั้งค่าเวลาและรูปแบบส่งแจ้งเตือนส่วนกลาง (เฉพาะ Admin)
+ */
+router.put('/bots/settings', requireAdmin, async (req, res) => {
+  try {
+    const saved = await saveGlobalBotSettings(req.body || {});
+    return res.json({
+      success: true,
+      message: `บันทึกการตั้งค่าส่วนกลางเรียบร้อยแล้ว (ส่งเวลา ${saved.time} น.)`,
+      data: saved
+    });
+  } catch (error) {
+    return res.status(400).json({
+      success: false,
+      message: sanitizeErrorMessage(error, 'ไม่สามารถบันทึกการตั้งค่าส่วนกลางได้')
+    });
+  }
+});
+
+/**
+ * สร้างรหัสผูกบัญชี LINE ส่วนตัวแบบใช้ครั้งเดียว (One-Time Bind Code 6 หลัก)
+ */
+router.post('/bots/bind-code', requireOnboarded, strictActionLimiter, async (req, res) => {
+  try {
+    const classrooms = req.profile.role === 'admin' && req.body?.classroom
+      ? [String(req.body.classroom).trim()]
+      : (req.profile.assignedClassrooms || []);
+
+    if (classrooms.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'ไม่พบห้องที่ปรึกษาในบัญชีของคุณ'
+      });
+    }
+
+    const bind = await createTeacherBindCode({
+      email: req.profile.email,
+      classrooms
+    });
+
+    const botBasicId = (process.env.LINE_BOT_BASIC_ID || '').trim().replace(/^@/, '');
+    const botAddUrl = botBasicId ? `https://line.me/R/ti/p/@${botBasicId}` : '';
+
+    return res.json({
+      success: true,
+      data: {
+        ...bind,
+        classrooms,
+        commandText: `ผูกบัญชี ${bind.code}`,
+        botAddUrl
+      }
+    });
+  } catch (error) {
+    return res.status(400).json({
+      success: false,
+      message: sanitizeErrorMessage(error, 'ไม่สามารถสร้างรหัสผูกบัญชี LINE ได้')
+    });
+  }
+});
+
+/**
  * ดึงรายการบอตและการตั้งค่าแจ้งเตือน (Scoped ตามสิทธิ์ห้องเรียน)
  */
 router.get('/bots', requireOnboarded, async (req, res) => {
   try {
-    const data = await getBotData();
+    const [data, globalSettings] = await Promise.all([
+      getBotData(),
+      getGlobalBotSettings()
+    ]);
     const isAdmin = req.profile?.role === 'admin';
     const scopedBots = filterRecordsByProfileClassrooms(data.bots || [], req.profile);
     const sanitizedBots = scopedBots.map(b => sanitizeBotForClient(b, isAdmin));
     res.json({
       success: true,
       data: {
+        globalSettings,
         knownGroups: isAdmin ? (data.knownGroups || []) : [],
         bots: sanitizedBots
       }
@@ -810,13 +890,13 @@ const handleBulkUpdate = async (req, res) => {
   }
 };
 
-router.post('/bots/bulk', requireOnboarded, handleBulkUpdate);
-router.put('/bots/bulk', requireOnboarded, handleBulkUpdate);
+router.post('/bots/bulk', requireAdmin, handleBulkUpdate);
+router.put('/bots/bulk', requireAdmin, handleBulkUpdate);
 
 /**
- * ลบบอตหลายตัวพร้อมกัน (Bulk Delete) - ต้องลงทะเบียนก่อน /bots/:id
+ * ลบบอตหลายตัวพร้อมกัน (Bulk Delete) - เฉพาะ Admin
  */
-router.delete('/bots/bulk', requireOnboarded, async (req, res) => {
+router.delete('/bots/bulk', requireAdmin, async (req, res) => {
   try {
     const { botIds } = req.body || {};
     if (!botIds || !Array.isArray(botIds) || botIds.length === 0) {
@@ -891,9 +971,9 @@ router.get('/bots/:id/quota', requireOnboarded, async (req, res) => {
 });
 
 /**
- * เพิ่มหรืออัปเดตการตั้งค่าบอต (Scoped ตามสิทธิ์ห้องเรียน)
+ * เพิ่มหรืออัปเดตการตั้งค่าบอต (เฉพาะ Admin จัดการ Token และห้อง)
  */
-router.post('/bots', requireOnboarded, async (req, res) => {
+router.post('/bots', requireAdmin, async (req, res) => {
   try {
     const bot = { ...(req.body || {}) };
     if (!bot.name) {
@@ -940,9 +1020,9 @@ router.post('/bots', requireOnboarded, async (req, res) => {
 });
 
 /**
- * ลบบอต (Scoped ตามสิทธิ์ห้องเรียน)
+ * ลบบอต (เฉพาะ Admin)
  */
-router.delete('/bots/:id', requireOnboarded, async (req, res) => {
+router.delete('/bots/:id', requireAdmin, async (req, res) => {
   try {
     const bot = await assertBotAccess(req.params.id, req.profile);
     if (!bot) return res.status(404).json({ success: false, message: 'ไม่พบบอตที่ต้องการลบ' });

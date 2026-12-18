@@ -1,4 +1,4 @@
-import { getBotData, updateLastSent } from './botConfigService.js';
+import { getBotData, getGlobalBotSettings, updateLastSent } from './botConfigService.js';
 import { sendNotification } from './notificationService.js';
 import { loadAllStudents } from './attendanceService.js';
 import { getAbsentReport } from './absentService.js';
@@ -41,18 +41,26 @@ export async function checkAndSendAlerts(force = false) {
 
   try {
     const { timeStr, dateStr } = getCurrentThaiTime();
-    const data = await getBotData();
+    const [data, globalSettings] = await Promise.all([
+      getBotData(),
+      getGlobalBotSettings()
+    ]);
+
+    if (!force && !globalSettings.enabled) {
+      return [{ status: 'paused_globally', time: timeStr }];
+    }
+
     const bots = (data.bots || []).filter(b => b.enabled && String(b.targetGroupId || '').trim().length > 0);
 
     if (bots.length === 0) return [];
 
     const results = [];
+    const globalTime = (globalSettings.time || '08:30').trim();
 
-    // 1. คัดกรองบอตที่ถึงเวลาส่งในรอบนี้
+    // 1. คัดกรองบอตที่ถึงเวลาส่งในรอบนี้ (ใช้เวลาส่วนกลางเดียวกันทุกบอต)
     const dueBots = bots.filter(bot => {
-      const targetTime = (bot.time || '08:30').trim();
-      const sendKey = `${bot.id}:${dateStr} ${targetTime}`;
-      return force || (timeStr === targetTime && !sentMinuteTracker.has(sendKey));
+      const sendKey = `${bot.id}:${dateStr} ${globalTime}`;
+      return force || (timeStr === globalTime && !sentMinuteTracker.has(sendKey));
     });
 
     if (dueBots.length === 0) return [];
@@ -70,8 +78,14 @@ export async function checkAndSendAlerts(force = false) {
     }
 
     for (const bot of dueBots) {
-      const targetTime = (bot.time || '08:30').trim();
+      const targetTime = globalTime;
       const sendKey = `${bot.id}:${dateStr} ${targetTime}`;
+      const effectiveBot = {
+        ...bot,
+        time: globalTime,
+        alertType: globalSettings.alertType || bot.alertType || 'present_absent',
+        calcMode: globalSettings.calcMode || bot.calcMode || 'realtime'
+      };
 
       // บันทึกป้องกันการส่งซ้ำในนาทีเดียวกัน
       sentMinuteTracker.add(sendKey);
@@ -79,7 +93,7 @@ export async function checkAndSendAlerts(force = false) {
       console.log(`[Scheduler] 🚀 [${timeStr} น.] ถึงเวลาส่งแจ้งเตือนบอต "${bot.name}" (ห้อง: ${bot.classroom || 'ทั้งหมด'})...`);
 
       try {
-        await sendNotification(bot);
+        await sendNotification(effectiveBot);
         console.log(`[Scheduler] ✅ ส่งแจ้งเตือนบอต "${bot.name}" เข้ากลุ่ม LINE สำเร็จเรียบร้อย!`);
         results.push({ bot: bot.name, classroom: bot.classroom, status: 'sent', time: timeStr });
         await updateLastSent(bot.id, `${dateStr} ${timeStr}`);
