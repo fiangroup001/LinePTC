@@ -37,6 +37,7 @@ let currentPage = 1;
 const pageSize = 30;
 let gradeBarChartInstance = null;
 let cachedBots = [];
+let departmentBotsList = [];
 let knownGroupsList = [];
 let globalBotSettings = { enabled: true, time: '08:30', alertType: 'present_absent', calcMode: 'realtime' };
 let selectedBotIds = new Set();
@@ -132,6 +133,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   setupMobileDrawer();
   setupBotFilterControls();
   setupGlobalBotControls();
+  setupDeptBotTokenModal();
   setupTeacherBindModal();
   setupTodayView();
   setupAdminUsersView();
@@ -524,6 +526,12 @@ function setupEventListeners() {
       copyCardToken(botId);
     } else if (action === 'teacher-connect-line') {
       openTeacherBindModal();
+    } else if (action === 'edit-dept-token' && actionEl.dataset.deptId) {
+      openDeptTokenModal(actionEl.dataset.deptId);
+    } else if (action === 'toggle-dept-bot' && actionEl.dataset.deptId) {
+      toggleDepartmentBot(actionEl.dataset.deptId);
+    } else if (action === 'quota-dept-bot' && actionEl.dataset.deptId) {
+      checkDepartmentBotQuota(actionEl.dataset.deptId);
     }
   });
 
@@ -1267,11 +1275,13 @@ async function loadBots() {
     if (!result.success) return;
 
     cachedBots = result.data.bots || [];
+    departmentBotsList = result.data.departmentBots || [];
     knownGroupsList = result.data.knownGroups || [];
     if (result.data.globalSettings) {
       globalBotSettings = { ...globalBotSettings, ...result.data.globalSettings };
     }
     syncGlobalBotSettingsUI();
+    renderDepartmentBots();
 
     const botTotalEl = document.getElementById('botTotalCount');
     if (botTotalEl) botTotalEl.innerText = cachedBots.length.toLocaleString();
@@ -1412,6 +1422,158 @@ async function openTeacherBindModal() {
   } catch (err) {
     modal.classList.add('hidden');
     Swal.fire({ position: 'center', icon: 'error', title: 'ไม่สามารถสร้างรหัสได้', text: err.message });
+  }
+}
+
+function renderDepartmentBots() {
+  const container = document.getElementById('deptBotsContainer');
+  const readyCountEl = document.getElementById('deptTokenReadyCount');
+  if (!container || currentUserProfile?.role !== 'admin') return;
+
+  if (readyCountEl) {
+    const ready = departmentBotsList.filter(d => d.hasToken).length;
+    readyCountEl.textContent = ready;
+  }
+
+  if (departmentBotsList.length === 0) {
+    container.innerHTML = '<div class="col-span-full text-center py-8 text-xs text-slate-400">ไม่พบข้อมูลบอตแผนก</div>';
+    return;
+  }
+
+  container.innerHTML = departmentBotsList.map(d => {
+    const safeDeptId = escapeHtml(d.id);
+    const roomsPreview = d.rooms.length > 0 ? d.rooms.join(', ') : '-';
+    const tokenBadge = d.hasToken
+      ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">ใส่ Token แล้ว</span>'
+      : '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-600 border border-rose-200">ยังไม่ใส่ Token</span>';
+
+    return `
+      <div class="bg-white p-4 rounded-2xl border ${d.hasToken ? 'border-slate-200' : 'border-amber-200 bg-amber-50/20'} shadow-2xs space-y-3 flex flex-col justify-between">
+        <div class="space-y-2">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <div class="font-bold text-slate-900 text-xs sm:text-sm truncate">${escapeHtml(d.name)}</div>
+              <div class="text-[11px] text-slate-500 font-medium">${escapeHtml(d.department)} • ${d.totalRooms} ห้อง</div>
+            </div>
+            <button type="button" data-action="toggle-dept-bot" data-dept-id="${safeDeptId}" class="shrink-0 px-2.5 py-1 rounded-full text-[10px] font-bold border inline-flex items-center space-x-1 cursor-pointer transition active:scale-95 ${d.enabled ? 'bg-emerald-100 text-emerald-800 border-emerald-200' : 'bg-slate-100 text-slate-500 border-slate-200'}">
+              <span class="w-1.5 h-1.5 rounded-full ${d.enabled ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}"></span>
+              <span>${d.enabled ? 'เปิด' : 'ปิด'}</span>
+            </button>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-1.5">
+            ${tokenBadge}
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-100">
+              ครูเชื่อม LINE แล้ว ${d.connectedCount}/${d.totalRooms} ห้อง
+            </span>
+          </div>
+
+          <div class="text-[10px] font-mono text-slate-500 bg-slate-50 p-2 rounded-xl border border-slate-100 leading-relaxed line-clamp-2" title="${escapeHtml(roomsPreview)}">
+            ${escapeHtml(roomsPreview)}
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between pt-2 border-t border-slate-100 gap-2">
+          <button type="button" data-action="quota-dept-bot" data-dept-id="${safeDeptId}" ${d.hasToken ? '' : 'disabled'} class="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 disabled:opacity-40 text-indigo-700 rounded-xl text-[11px] font-semibold inline-flex items-center space-x-1 cursor-pointer transition">
+            <i data-lucide="bar-chart-2" class="w-3 h-3"></i>
+            <span>โควตา</span>
+          </button>
+          <button type="button" data-action="edit-dept-token" data-dept-id="${safeDeptId}" class="px-3 py-1.5 ${d.hasToken ? 'bg-slate-100 hover:bg-slate-200 text-slate-700' : 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs'} rounded-xl text-[11px] font-bold inline-flex items-center space-x-1 cursor-pointer transition active:scale-95">
+            <i data-lucide="key" class="w-3 h-3"></i>
+            <span>${d.hasToken ? 'แก้ Token' : 'ใส่ Token'}</span>
+          </button>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  if (window.lucide) lucide.createIcons();
+}
+
+function setupDeptBotTokenModal() {
+  const modal = document.getElementById('deptBotTokenModal');
+  const form = document.getElementById('deptBotTokenForm');
+  const btnClose = document.getElementById('btnCloseDeptTokenModal');
+  const btnCancel = document.getElementById('btnCancelDeptTokenModal');
+
+  if (btnClose && modal) btnClose.addEventListener('click', () => modal.classList.add('hidden'));
+  if (btnCancel && modal) btnCancel.addEventListener('click', () => modal.classList.add('hidden'));
+
+  if (form) {
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const deptId = document.getElementById('deptTokenModalId')?.value || '';
+      const token = document.getElementById('deptTokenModalInput')?.value.trim() || '';
+      if (!deptId || !token) return;
+
+      try {
+        const res = await window.authFetch(`/api/bots/departments/${encodeURIComponent(deptId)}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ channelAccessToken: token })
+        });
+        const json = await res.json();
+        if (!res.ok || !json.success) throw new Error(json.message || 'บันทึกไม่สำเร็จ');
+        if (modal) modal.classList.add('hidden');
+        await loadBots();
+        Toast.fire({ icon: 'success', title: 'บันทึก Token บอตแผนกแล้ว', text: json.message });
+      } catch (err) {
+        Swal.fire({ position: 'center', icon: 'error', title: 'บันทึกไม่สำเร็จ', text: err.message });
+      }
+    });
+  }
+}
+
+function openDeptTokenModal(deptId) {
+  const dept = departmentBotsList.find(d => d.id === deptId);
+  const modal = document.getElementById('deptBotTokenModal');
+  if (!dept || !modal) return;
+
+  document.getElementById('deptTokenModalId').value = dept.id;
+  document.getElementById('deptTokenModalTitle').textContent = dept.name;
+  document.getElementById('deptTokenModalSubtitle').textContent = `${dept.department} (${dept.totalRooms} ห้อง)`;
+  document.getElementById('deptTokenModalRooms').textContent = dept.rooms.join(', ');
+  document.getElementById('deptTokenModalInput').value = dept.channelAccessToken || '';
+
+  modal.classList.remove('hidden');
+  if (window.lucide) lucide.createIcons();
+}
+
+async function toggleDepartmentBot(deptId) {
+  const dept = departmentBotsList.find(d => d.id === deptId);
+  if (!dept) return;
+  try {
+    const res = await window.authFetch(`/api/bots/departments/${encodeURIComponent(deptId)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: !dept.enabled })
+    });
+    const json = await res.json();
+    if (!res.ok || !json.success) throw new Error(json.message || 'สลับสถานะไม่สำเร็จ');
+    await loadBots();
+    Toast.fire({ icon: 'success', title: json.data?.enabled ? 'เปิดบอตแผนกแล้ว' : 'ปิดบอตแผนกชั่วคราวแล้ว', timer: 1400 });
+  } catch (err) {
+    Swal.fire({ position: 'center', icon: 'error', title: 'ผิดพลาด', text: err.message });
+  }
+}
+
+async function checkDepartmentBotQuota(deptId) {
+  const dept = departmentBotsList.find(d => d.id === deptId);
+  if (!dept) return;
+  try {
+    const res = await window.authFetch(`/api/bots/departments/${encodeURIComponent(deptId)}/quota`);
+    const json = await res.json();
+    if (!res.ok || !json.success) throw new Error(json.message || 'ตรวจสอบโควตาไม่สำเร็จ');
+    const q = json.data;
+    Swal.fire({
+      position: 'center',
+      icon: 'info',
+      title: `โควตา: ${dept.name}`,
+      html: `<div class="text-sm space-y-1"><div>ใช้ไปแล้ว: <strong>${q.used}</strong> / ${q.limit} ข้อความ</div><div>คงเหลือเดือนนี้: <strong class="text-emerald-600">${q.remaining}</strong> ข้อความ</div></div>`,
+      confirmButtonColor: '#4F46E5'
+    });
+  } catch (err) {
+    Swal.fire({ position: 'center', icon: 'error', title: 'ตรวจสอบโควตาไม่สำเร็จ', text: err.message });
   }
 }
 
@@ -3006,12 +3168,16 @@ function applyRoleUI(profile) {
     const botGlobalControlCard = document.getElementById('botGlobalControlCard');
     const botAdminHeaderActions = document.getElementById('botAdminHeaderActions');
     const botTeacherScheduleCard = document.getElementById('botTeacherScheduleCard');
+    const botDeptAdminSection = document.getElementById('botDeptAdminSection');
+    const boundRoomsHeader = document.getElementById('boundRoomsHeader');
 
     if (btnRefresh) btnRefresh.classList.add('hidden');
     if (btnCheckNow) btnCheckNow.classList.add('hidden');
     if (btnOpenBulkModal) btnOpenBulkModal.classList.add('hidden');
     if (botAdminHeaderActions) botAdminHeaderActions.classList.add('hidden');
     if (botGlobalControlCard) botGlobalControlCard.classList.add('hidden');
+    if (botDeptAdminSection) botDeptAdminSection.classList.add('hidden');
+    if (boundRoomsHeader) boundRoomsHeader.classList.add('hidden');
     if (botTeacherScheduleCard) botTeacherScheduleCard.classList.remove('hidden');
     if (botSelectAllLabel) botSelectAllLabel.classList.add('hidden');
     if (bulkActionBar) bulkActionBar.classList.add('hidden');
@@ -3044,6 +3210,8 @@ function applyRoleUI(profile) {
     const botGlobalControlCard = document.getElementById('botGlobalControlCard');
     const botAdminHeaderActions = document.getElementById('botAdminHeaderActions');
     const botTeacherScheduleCard = document.getElementById('botTeacherScheduleCard');
+    const botDeptAdminSection = document.getElementById('botDeptAdminSection');
+    const boundRoomsHeader = document.getElementById('boundRoomsHeader');
 
     if (sidebarNavToday) sidebarNavToday.classList.add('hidden');
     if (sidebarNavLive) sidebarNavLive.classList.remove('hidden');
@@ -3055,6 +3223,8 @@ function applyRoleUI(profile) {
     if (btnOpenBulkModal) btnOpenBulkModal.classList.remove('hidden');
     if (botAdminHeaderActions) botAdminHeaderActions.classList.remove('hidden');
     if (botGlobalControlCard) botGlobalControlCard.classList.remove('hidden');
+    if (botDeptAdminSection) botDeptAdminSection.classList.remove('hidden');
+    if (boundRoomsHeader) boundRoomsHeader.classList.remove('hidden');
     if (botTeacherScheduleCard) botTeacherScheduleCard.classList.add('hidden');
     if (botSelectAllLabel) botSelectAllLabel.classList.remove('hidden');
     if (botAdminFilterBar) botAdminFilterBar.classList.remove('hidden');

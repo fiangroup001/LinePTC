@@ -1,4 +1,4 @@
-import { getBotData, getGlobalBotSettings, updateLastSent } from './botConfigService.js';
+import { getBotData, getGlobalBotSettings, resolveBotEffectiveConfig, updateLastSent } from './botConfigService.js';
 import { sendNotification } from './notificationService.js';
 import { loadAllStudents } from './attendanceService.js';
 import { getAbsentReport } from './absentService.js';
@@ -80,8 +80,13 @@ export async function checkAndSendAlerts(force = false) {
     for (const bot of dueBots) {
       const targetTime = globalTime;
       const sendKey = `${bot.id}:${dateStr} ${targetTime}`;
+      const resolved = await resolveBotEffectiveConfig(bot);
+      if (!force && !resolved.deptEnabled) {
+        continue;
+      }
       const effectiveBot = {
         ...bot,
+        channelAccessToken: resolved.token || bot.channelAccessToken,
         time: globalTime,
         alertType: globalSettings.alertType || bot.alertType || 'present_absent',
         calcMode: globalSettings.calcMode || bot.calcMode || 'realtime'

@@ -4,8 +4,14 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { supabase, isSupabaseConfigured } from './supabaseClient.js';
 import { resetBotSentHistory } from './schedulerService.js';
+import {
+  DEPARTMENT_BOT_GROUPS,
+  findDepartmentBotForClassroom,
+  getDepartmentBotDefinition
+} from '../config/departmentBots.js';
 
 const GLOBAL_SCHEDULE_ID = '__system_global_schedule';
+const DEPT_BOT_PREFIX = '__system_dept_';
 const BIND_CODE_PREFIX = '__system_bind_';
 const DEFAULT_GLOBAL_SETTINGS = {
   enabled: true,
@@ -669,4 +675,184 @@ export async function consumeTeacherBindCode(rawCode) {
   }
 
   return record;
+}
+
+function normRoomKey(room) {
+  return String(room || '').replace(/[().\s-]/g, '').toLowerCase();
+}
+
+/**
+ * ดึงรายการบอตแผนกทั้ง 13 ตัว (ล็อกรายชื่อห้องตามโครงสร้างวิทยาลัย)
+ */
+export async function getDepartmentBots() {
+  const local = readLocalFile();
+  const storedDeptMap = { ...(local.departmentBots || {}) };
+  const botData = await getBotData();
+
+  if (isSupabaseConfigured() && supabase) {
+    try {
+      const { data: rows } = await supabase
+        .from('bot_configs')
+        .select('*')
+        .like('id', `${DEPT_BOT_PREFIX}%`);
+      if (Array.isArray(rows)) {
+        for (const r of rows) {
+          const deptId = r.id.replace(DEPT_BOT_PREFIX, '');
+          storedDeptMap[deptId] = {
+            channelAccessToken: r.channel_access_token || '',
+            enabled: r.enabled !== false,
+            updatedAt: r.updated_at || ''
+          };
+        }
+        local.departmentBots = storedDeptMap;
+        writeLocalFile(local);
+      }
+    } catch {}
+  }
+
+  const roomBotMap = new Map();
+  for (const b of (botData.bots || [])) {
+    roomBotMap.set(normRoomKey(b.classroom), b);
+  }
+
+  return DEPARTMENT_BOT_GROUPS.map(def => {
+    const stored = storedDeptMap[def.id] || {};
+    const connectedRooms = [];
+    for (const roomName of def.rooms) {
+      const rb = roomBotMap.get(normRoomKey(roomName));
+      if (rb && String(rb.targetGroupId || '').trim()) {
+        connectedRooms.push({
+          classroom: roomName,
+          botId: rb.id,
+          enabled: rb.enabled !== false,
+          targetGroupId: rb.targetGroupId
+        });
+      }
+    }
+
+    return {
+      ...def,
+      channelAccessToken: stored.channelAccessToken || '',
+      hasToken: Boolean(stored.channelAccessToken),
+      enabled: stored.enabled !== undefined ? stored.enabled : true,
+      connectedCount: connectedRooms.length,
+      totalRooms: def.rooms.length,
+      connectedRooms,
+      updatedAt: stored.updatedAt || ''
+    };
+  });
+}
+
+/**
+ * บันทึก Token / สถานะเปิด-ปิด ของบอตแผนก (1 ใน 13 ตัว) และอัปเดตไปยังห้องที่ผูกไว้
+ */
+export async function saveDepartmentBotConfig(deptId, { channelAccessToken, enabled }) {
+  const def = getDepartmentBotDefinition(deptId);
+  if (!def) throw new Error('ไม่พบบอตแผนกที่ระบุ');
+
+  const local = readLocalFile();
+  if (!local.departmentBots || typeof local.departmentBots !== 'object') {
+    local.departmentBots = {};
+  }
+  const prev = local.departmentBots[deptId] || {};
+  const nextToken = typeof channelAccessToken === 'string' && channelAccessToken.trim()
+    ? channelAccessToken.trim()
+    : (prev.channelAccessToken || '');
+  const nextEnabled = enabled !== undefined ? Boolean(enabled) : (prev.enabled !== undefined ? prev.enabled : true);
+  const nowStr = new Date().toISOString();
+
+  local.departmentBots[deptId] = {
+    channelAccessToken: nextToken,
+    enabled: nextEnabled,
+    updatedAt: nowStr
+  };
+  writeLocalFile(local);
+
+  if (isSupabaseConfigured() && supabase) {
+    await runSupabaseMutation(
+      supabase.from('bot_configs').upsert({
+        id: `${DEPT_BOT_PREFIX}${deptId}`,
+        name: def.name,
+        channel_access_token: nextToken,
+        target_group_id: '',
+        classroom: def.department,
+        time: '08:30',
+        alert_type: 'dept_bot',
+        enabled: nextEnabled,
+        updated_at: nowStr
+      }),
+      'save department bot'
+    );
+  }
+
+  // ซิงค์ Token ใหม่ไปยังห้องที่ครูผูกไว้แล้วในแผนกนี้
+  if (nextToken) {
+    const botData = await getBotData();
+    const roomKeys = new Set(def.rooms.map(normRoomKey));
+    const affected = (botData.bots || []).filter(b => roomKeys.has(normRoomKey(b.classroom)));
+    for (const b of affected) {
+      await upsertBot({ ...b, channelAccessToken: nextToken });
+    }
+  }
+
+  const allDepts = await getDepartmentBots();
+  return allDepts.find(d => d.id === deptId);
+}
+
+/**
+ * คืนค่า Token ที่มีผลจริงสำหรับบอตห้องเรียน (อ้างอิงจากบอตแผนก 13 ตัวเป็นหลัก)
+ */
+export async function resolveBotEffectiveConfig(bot) {
+  const deptDef = findDepartmentBotForClassroom(bot.classroom);
+  if (!deptDef) {
+    return {
+      token: (bot.channelAccessToken || process.env.LINE_CHANNEL_ACCESS_TOKEN || '').trim(),
+      deptEnabled: true
+    };
+  }
+  const depts = await getDepartmentBots();
+  const dept = depts.find(d => d.id === deptDef.id);
+  const token = (dept?.channelAccessToken || bot.channelAccessToken || process.env.LINE_CHANNEL_ACCESS_TOKEN || '').trim();
+  const deptEnabled = dept ? dept.enabled !== false : true;
+  return { token, deptEnabled, dept };
+}
+
+/**
+ * ผูกห้องที่ปรึกษาของครูเข้ากับ LINE ส่วนตัวอัตโนมัติ (สร้าง/อัปเดตบอตห้องโดยดึง Token จากบอตแผนก 13 ตัว)
+ */
+export async function bindTeacherClassroomsToLine({ classrooms = [], targetId }) {
+  const cleanTarget = String(targetId || '').trim();
+  if (!cleanTarget) throw new Error('ไม่พบรหัส LINE ปลายทาง');
+  if (!Array.isArray(classrooms) || classrooms.length === 0) {
+    throw new Error('ไม่พบห้องที่ปรึกษาในบัญชีของคุณ');
+  }
+
+  const [botData, deptBots] = await Promise.all([getBotData(), getDepartmentBots()]);
+  const deptMap = new Map(deptBots.map(d => [d.id, d]));
+  const boundRooms = [];
+
+  for (const room of classrooms) {
+    const cleanRoom = String(room || '').trim();
+    if (!cleanRoom) continue;
+
+    const deptDef = findDepartmentBotForClassroom(cleanRoom);
+    const dept = deptDef ? deptMap.get(deptDef.id) : null;
+    const existing = (botData.bots || []).find(b => normRoomKey(b.classroom) === normRoomKey(cleanRoom));
+    const token = (dept?.channelAccessToken || existing?.channelAccessToken || process.env.LINE_CHANNEL_ACCESS_TOKEN || '').trim();
+
+    await upsertBot({
+      id: existing?.id || `bot_room_${normRoomKey(cleanRoom)}`,
+      name: existing?.name || `แจ้งเตือน ${cleanRoom}`,
+      classroom: cleanRoom,
+      channelAccessToken: token,
+      targetGroupId: cleanTarget,
+      time: existing?.time || '08:30',
+      alertType: existing?.alertType || 'present_absent',
+      calcMode: existing?.calcMode || 'realtime',
+      enabled: true
+    });
+    boundRooms.push(cleanRoom);
+  }
+
+  return boundRooms;
 }

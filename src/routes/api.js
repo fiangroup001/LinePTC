@@ -13,6 +13,8 @@ import { getAbsentReport } from '../services/absentService.js';
 import {
   getBotData,
   getBotById,
+  getDepartmentBots,
+  saveDepartmentBotConfig,
   getGlobalBotSettings,
   saveGlobalBotSettings,
   createTeacherBindCode,
@@ -29,7 +31,7 @@ import {
   deleteHoliday,
   resetToOfficialHolidays
 } from '../services/holidayService.js';
-import { testSendBot, getBotQuota } from '../services/notificationService.js';
+import { testSendBot, getBotQuota, getTokenQuota } from '../services/notificationService.js';
 import { checkAndSendAlerts } from '../services/schedulerService.js';
 import { getLiveScanFeed } from '../services/scanService.js';
 import {
@@ -842,17 +844,19 @@ router.post('/bots/bind-code', requireOnboarded, strictActionLimiter, async (req
  */
 router.get('/bots', requireOnboarded, async (req, res) => {
   try {
-    const [data, globalSettings] = await Promise.all([
-      getBotData(),
-      getGlobalBotSettings()
-    ]);
     const isAdmin = req.profile?.role === 'admin';
+    const [data, globalSettings, departmentBots] = await Promise.all([
+      getBotData(),
+      getGlobalBotSettings(),
+      isAdmin ? getDepartmentBots() : Promise.resolve([])
+    ]);
     const scopedBots = filterRecordsByProfileClassrooms(data.bots || [], req.profile);
     const sanitizedBots = scopedBots.map(b => sanitizeBotForClient(b, isAdmin));
     res.json({
       success: true,
       data: {
         globalSettings,
+        departmentBots,
         knownGroups: isAdmin ? (data.knownGroups || []) : [],
         bots: sanitizedBots
       }
@@ -860,6 +864,43 @@ router.get('/bots', requireOnboarded, async (req, res) => {
   } catch (error) {
     console.error('[API /bots] Error:', error.message);
     res.status(500).json({ success: false, message: 'ไม่สามารถโหลดข้อมูลบอตได้' });
+  }
+});
+
+/**
+ * อัปเดต Token / สถานะเปิด-ปิด ของบอตแผนก 1 ใน 13 ตัว (เฉพาะ Admin)
+ */
+router.put('/bots/departments/:deptId', requireAdmin, async (req, res) => {
+  try {
+    const saved = await saveDepartmentBotConfig(req.params.deptId, req.body || {});
+    return res.json({
+      success: true,
+      message: `บันทึกบอตแผนก ${saved.name} เรียบร้อยแล้ว`,
+      data: saved
+    });
+  } catch (error) {
+    return res.status(400).json({
+      success: false,
+      message: sanitizeErrorMessage(error, 'ไม่สามารถบันทึกบอตแผนกได้')
+    });
+  }
+});
+
+/**
+ * เช็กโควตาของบอตแผนก 1 ใน 13 ตัว (เฉพาะ Admin)
+ */
+router.get('/bots/departments/:deptId/quota', requireAdmin, async (req, res) => {
+  try {
+    const depts = await getDepartmentBots();
+    const dept = depts.find(d => d.id === req.params.deptId);
+    if (!dept) return res.status(404).json({ success: false, message: 'ไม่พบบอตแผนกที่ระบุ' });
+    const quota = await getTokenQuota(dept.channelAccessToken);
+    return res.json({ success: true, data: quota });
+  } catch (error) {
+    return res.status(400).json({
+      success: false,
+      message: sanitizeErrorMessage(error, 'ไม่สามารถตรวจสอบโควตาบอตแผนกได้')
+    });
   }
 });
 

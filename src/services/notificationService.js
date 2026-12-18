@@ -1,6 +1,6 @@
 import { messagingApi } from '@line/bot-sdk';
 import axios from 'axios';
-import { getBotData, getBotById, getGlobalBotSettings, updateLastSent } from './botConfigService.js';
+import { getBotData, getBotById, getGlobalBotSettings, resolveBotEffectiveConfig, updateLastSent } from './botConfigService.js';
 import { getAbsentReport } from './absentService.js';
 import { loadAllStudents } from './attendanceService.js';
 import { getLiveScanFeed } from './scanService.js';
@@ -740,8 +740,10 @@ export async function testSendBot(botId) {
     throw new Error('ไม่พบบอต ID นี้ในระบบ');
   }
 
+  const resolved = await resolveBotEffectiveConfig(bot);
   const effectiveBot = {
     ...bot,
+    channelAccessToken: resolved.token || bot.channelAccessToken,
     time: globalSettings.time || bot.time || '08:30',
     alertType: globalSettings.alertType || bot.alertType || 'present_absent',
     calcMode: globalSettings.calcMode || bot.calcMode || 'realtime'
@@ -750,6 +752,35 @@ export async function testSendBot(botId) {
   await sendNotification(effectiveBot);
   const roomName = bot.classroom && bot.classroom !== 'ทั้งหมด' ? `ห้อง ${bot.classroom}` : 'ภาพรวมทั้งวิทยาลัย';
   return { success: true, message: `ส่งข้อความแจ้งเตือน (${roomName}) เข้า LINE เรียบร้อยแล้ว!` };
+}
+
+export async function getTokenQuota(token) {
+  const cleanToken = String(token || '').trim();
+  if (!cleanToken) throw new Error('ยังไม่ได้ระบุ Channel Access Token');
+  try {
+    const [quotaRes, consRes] = await Promise.all([
+      axios.get('https://api.line.me/v2/bot/message/quota', {
+        headers: { Authorization: `Bearer ${cleanToken}` }
+      }),
+      axios.get('https://api.line.me/v2/bot/message/quota/consumption', {
+        headers: { Authorization: `Bearer ${cleanToken}` }
+      })
+    ]);
+
+    const limit = quotaRes.data.value || 300;
+    const used = consRes.data.totalUsage || 0;
+    const remaining = Math.max(0, limit - used);
+
+    return {
+      type: quotaRes.data.type,
+      limit,
+      used,
+      remaining
+    };
+  } catch (err) {
+    console.error('[NotificationService] Quota check error:', err.message);
+    throw new Error('ไม่สามารถตรวจสอบโควตาจาก LINE API ได้ (Token อาจไม่ถูกต้อง)');
+  }
 }
 
 /**

@@ -15,7 +15,7 @@ import {
   recordKnownGroup,
   getBotData,
   getGlobalBotSettings,
-  upsertBot,
+  bindTeacherClassroomsToLine,
   consumeTeacherBindCode
 } from '../services/botConfigService.js';
 import { createClassroomAlertMessage } from '../services/notificationService.js';
@@ -109,33 +109,17 @@ async function handleEvent(event) {
         });
       }
 
-      const allowedSet = new Set(classrooms.map(normalizeClassroomName));
-      const [botData, globalSettings] = await Promise.all([getBotData(), getGlobalBotSettings()]);
-      const matchedBots = (botData.bots || []).filter(b => allowedSet.has(normalizeClassroomName(b.classroom)));
+      const [boundRooms, globalSettings] = await Promise.all([
+        bindTeacherClassroomsToLine({ classrooms, targetId }),
+        getGlobalBotSettings()
+      ]);
 
-      if (matchedBots.length === 0) {
-        return client.replyMessage({
-          replyToken,
-          messages: [
-            {
-              type: 'text',
-              text: `ยังไม่มีบอตของห้อง ${classrooms.join(', ')} ในระบบ กรุณาแจ้งผู้ดูแลระบบ (Admin) ให้สร้างบอตประจำห้องก่อนครับ`
-            }
-          ]
-        });
-      }
-
-      for (const b of matchedBots) {
-        await upsertBot({ ...b, targetGroupId: targetId, enabled: true });
-      }
-
-      const boundRooms = matchedBots.map(b => b.classroom).join(', ');
       return client.replyMessage({
         replyToken,
         messages: [
           {
             type: 'text',
-            text: `เชื่อมต่อ LINE ส่วนตัวสำเร็จ!\nห้องที่ปรึกษา: ${boundRooms}\nระบบจะส่งรายงานเข้าแถวอัตโนมัติเวลา ${globalSettings.time || '08:30'} น. ทุกวันทำการครับ`
+            text: `เชื่อมต่อ LINE ส่วนตัวสำเร็จ!\nห้องที่ปรึกษา: ${boundRooms.join(', ')}\nระบบจะส่งรายงานเข้าแถวอัตโนมัติเวลา ${globalSettings.time || '08:30'} น. ทุกวันทำการครับ`
           }
         ]
       });
