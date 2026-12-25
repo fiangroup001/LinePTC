@@ -14,6 +14,7 @@ const SRC_DIR = path.join(PROJECT_ROOT, 'client');
 const OUT_DIR = path.join(PROJECT_ROOT, 'dist', 'public');
 
 const JS_ENTRYPOINTS = [
+  'motion.js',
   'auth.js',
   'app.js',
   'login.js',

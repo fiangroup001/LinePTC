@@ -51,7 +51,7 @@
       padding-bottom: max(env(safe-area-inset-bottom, 12px), 12px);
     }
     .card-lift {
-      transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+      transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
     }
     .card-lift:hover {
       transform: translateY(-2px);
@@ -124,14 +124,13 @@
 
   <!-- Auth Gate Splash Overlay (ซ่อนโครงแดชบอร์ดไว้จนกว่าจะยืนยันสิทธิ์และเลือกห้องเสร็จ) -->
   <div id="authGateOverlay" role="status" class="fixed inset-0 z-50 bg-slate-950 flex flex-col items-center justify-center p-6 text-white">
-    <div class="w-16 h-16 rounded-full bg-white p-1.5 shadow-xl ring-2 ring-blue-400/30 mb-4 flex items-center justify-center">
+    <div class="gate-emblem rounded-full bg-white p-1.5 flex items-center justify-center">
       <img src="/logo.png" alt="LineTrack PTC" class="w-full h-full object-contain rounded-full">
     </div>
-    <div class="text-lg font-extrabold tracking-tight">LineTrack <span class="text-blue-400">PTC</span></div>
+    <div class="text-2xl font-extrabold tracking-tight">LineTrack <span class="text-blue-400">PTC</span></div>
     <div class="text-xs text-slate-400 mt-1 mb-5">วิทยาลัยเทคนิคปัตตานี</div>
-    <div class="flex items-center space-x-2.5 text-xs text-slate-300 bg-slate-900/90 border border-slate-800 px-4 py-2.5 rounded-full">
-      <span>กำลังตรวจสอบสิทธิ์การเข้าใช้งาน...</span>
-    </div>
+    <div class="gate-track" aria-hidden="true"></div>
+    <div class="text-xs text-slate-300 mt-3">กำลังตรวจสอบสิทธิ์การเข้าใช้งาน</div>
   </div>
 
   <div id="appShell" class="min-h-screen flex flex-col md:flex-row hidden">
@@ -1814,6 +1813,7 @@
     </div>
   </div>
 
+  <script defer src="/motion.js"></script>
   <script src="/auth.js"></script>
   <script src="/app.js"></script>
 </body>

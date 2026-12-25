@@ -432,11 +432,13 @@ async function loadPeakHours() {
   }
 }
 
+let peakSignature = '';
 function renderPeakHours(scans) {
   const container = document.getElementById('dashboardPeakHours');
   if (!container) return;
 
   if (!Array.isArray(scans) || scans.length === 0) {
+    peakSignature = '';
     container.innerHTML = '<div class="text-center py-6 text-xs text-slate-400">ยังไม่มีข้อมูลสแกนในวันนี้</div>';
     return;
   }
@@ -461,6 +463,9 @@ function renderPeakHours(scans) {
   });
 
   const total = scans.length;
+  const signature = [total, ...buckets.map(b => b.count)].join(',');
+  if (signature === peakSignature && container.childElementCount === buckets.length) return;
+  peakSignature = signature;
   container.innerHTML = buckets.map(b => {
     const pct = total > 0 ? Math.round((b.count / total) * 100) : 0;
     return `
@@ -470,7 +475,7 @@ function renderPeakHours(scans) {
           <span class="font-bold text-slate-800 font-mono">${b.count.toLocaleString()} คน (${pct}%)</span>
         </div>
         <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-          <div class="h-full ${b.color} rounded-full transition-all duration-500" style="width: ${pct}%"></div>
+          <div class="h-full ${b.color} rounded-full" style="width: ${pct}%"></div>
         </div>
       </div>
     `;
@@ -774,44 +779,52 @@ function populateAbsentClassFilter() {
   if (currentVal) select.value = currentVal;
 }
 
-// One short entrance per metric; polling only highlights changed values.
-const metricRuns = new WeakMap();
+// Expose the whole value to assistive technology while individual digits roll.
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 function showMetric(el, text) {
-  if (!el) return;
-  const previous = metricRuns.get(el);
-  if (previous?.text === text && el.textContent === text) return;
-  if (previous) {
-    cancelAnimationFrame(previous.frame);
-    previous.effect?.cancel();
+  if (!el || el.textContent === text) return;
+  const old = el.textContent;
+  if (reducedMotion.matches || document.hidden || el.closest('.view-panel.hidden')) {
+    el.textContent = text;
+    return;
   }
-  const run = { text };
-  metricRuns.set(el, run);
-  el.textContent = text;
-  el.removeAttribute('data-rolling');
-  if (reducedMotion.matches || document.hidden || !el.animate) return;
-  run.effect = el.animate([
-    { opacity: .55, transform: 'translateY(5px)' },
-    { opacity: 1, transform: 'translateY(0)' }
-  ], { duration: 220, easing: 'ease-out' });
-
-  // The real value stays in the DOM. Only the decorative overlay counts up.
-  const target = Number(text.replace(/[,％%]/g, ''));
-  if (previous || !Number.isFinite(target) || target <= 0) return;
-  const suffix = text.endsWith('%') ? '%' : '';
-  const format = new Intl.NumberFormat();
-  const start = performance.now();
-  function tick(now) {
-    const t = Math.max(0, (now - start) / 480);
-    if (t >= 1 || document.hidden || reducedMotion.matches || el.textContent !== text) {
-      el.removeAttribute('data-rolling');
-      return;
+  const value = document.createElement('span');
+  value.className = 'sr-only';
+  value.textContent = text;
+  const display = document.createElement('span');
+  display.setAttribute('aria-hidden', 'true');
+  let lastWheel;
+  for (let i = 0; i < text.length; i++) {
+    const digit = text[i];
+    const from = old[old.length - text.length + i];
+    if (!/\d/.test(digit) || digit === from) {
+      const fixed = document.createElement('span');
+      fixed.dataset.digit = digit;
+      display.append(fixed);
+      continue;
     }
-    const next = format.format(Math.floor(target * (1 - (1 - t) ** 3))) + suffix;
-    if (el.dataset.rolling !== next) el.dataset.rolling = next;
-    run.frame = requestAnimationFrame(tick);
+    const slot = document.createElement('span');
+    slot.className = 'metric-slot';
+    const wheel = document.createElement('span');
+    wheel.dataset.digit = digit;
+    const start = Number(from) || 0;
+    const delta = Number(digit) - start;
+    wheel.dataset.steps = [start, Math.round(start + delta/3), Math.round(start + delta*2/3)].join('\n');
+    wheel.style.animationDelay = Math.min(i, 5)*38 + 'ms';
+    slot.append(wheel);
+    display.append(slot);
+    lastWheel = wheel;
   }
-  tick(start);
+  if (!lastWheel) {
+    el.textContent = text;
+    return;
+  }
+  const finish = () => {
+    if (display.parentElement === el) el.textContent = text;
+  };
+  lastWheel.addEventListener('animationend', finish, {once:true});
+  lastWheel.addEventListener('animationcancel', finish, {once:true});
+  el.replaceChildren(value, display);
 }
 
 function buildSkeletonCardHtml(lines = 2) {
@@ -978,9 +991,24 @@ function updateClassFilterOptions() {
   }
 }
 
-/**
- * วาดกราฟ Chart.js
- */
+// Keep the latest render request until a chart actually enters the viewport.
+const pendingCharts = new Map();
+const chartObserver = 'IntersectionObserver' in window ? new IntersectionObserver(entries => {
+  for (const {target, isIntersecting} of entries) {
+    if (!isIntersecting) continue;
+    chartObserver.unobserve(target);
+    const draw = pendingCharts.get(target);
+    pendingCharts.delete(target);
+    draw?.();
+  }
+}) : null;
+
+function whenChartVisible(el, draw) {
+  if (!chartObserver) return draw();
+  pendingCharts.set(el, draw);
+  chartObserver.observe(el);
+}
+
 function renderCharts(data) {
   // Use the same compact breakdown for teachers and admins on every screen.
   const buckets = [
@@ -991,21 +1019,37 @@ function renderCharts(data) {
   const total = buckets.reduce((sum, [, count]) => sum + count, 0);
   for (const [name, count] of buckets) {
     const percent = total ? count * 100 / total : 0;
-    document.getElementById("status" + name + "Bar").style.width = percent + "%";
+    const bar = document.getElementById("status" + name + "Bar");
+    bar.style.width = percent + "%";
     document.getElementById("status" + name + "Count").textContent =
       total ? count.toLocaleString("th-TH") + " คน (" + percent.toLocaleString("th-TH", { maximumFractionDigits: 1 }) + "%)" : "—";
   }
   document.getElementById("statusBreakdownEmpty").classList.toggle("hidden", total > 0);
+  const track = document.getElementById('statusGoodBar').parentElement;
+  if (total && !track.classList.contains('status-fill')) {
+    whenChartVisible(track, () => track.classList.add('status-fill'));
+  }
 
   // 2. Grade Bar Chart
-  const ctxBar = document.getElementById('gradeBarChart').getContext('2d');
-  if (gradeBarChartInstance) gradeBarChartInstance.destroy();
+  if (currentUserProfile?.role !== 'admin' || !window.Chart) return;
+  const canvas = document.getElementById('gradeBarChart');
+  whenChartVisible(canvas.parentElement, () => drawGradeChart(canvas, data.byGrade || {}));
+}
 
-  const gradeLabels = Object.keys(data.byGrade || {});
-  const gradeAvgs = gradeLabels.map(g => data.byGrade[g].avgPercentage);
-  const gradeCounts = gradeLabels.map(g => data.byGrade[g].count);
+function drawGradeChart(canvas, byGrade) {
+  const gradeLabels = Object.keys(byGrade);
+  const gradeAvgs = gradeLabels.map(g => byGrade[g].avgPercentage);
+  const gradeCounts = gradeLabels.map(g => byGrade[g].count);
+  const label = ctx => `เข้าร่วมเฉลี่ย: ${ctx.parsed.y}% (จำนวนนักเรียน: ${gradeCounts[ctx.dataIndex]} คน)`;
+  if (gradeBarChartInstance) {
+    gradeBarChartInstance.data.labels = gradeLabels;
+    gradeBarChartInstance.data.datasets[0].data = gradeAvgs;
+    gradeBarChartInstance.options.plugins.tooltip.callbacks.label = label;
+    gradeBarChartInstance.update('none');
+    return;
+  }
 
-  gradeBarChartInstance = new Chart(ctxBar, {
+  gradeBarChartInstance = new Chart(canvas, {
     type: 'bar',
     data: {
       labels: gradeLabels,
@@ -1021,13 +1065,11 @@ function renderCharts(data) {
     options: {
       responsive: true,
       maintainAspectRatio: false,
-      animation: false,
+      animation: reducedMotion.matches || document.hidden ? false : { duration: 550, easing: 'easeOutCubic' },
       plugins: {
         legend: { display: false },
         tooltip: {
-          callbacks: {
-            label: (ctx) => `เข้าร่วมเฉลี่ย: ${ctx.parsed.y}% (จำนวนนักเรียน: ${gradeCounts[ctx.dataIndex]} คน)`
-          }
+          callbacks: { label }
         }
       },
       scales: {
@@ -2810,6 +2852,62 @@ let previousScanTotal = 0;
 let scanRequestId = 0;
 let scanPending = false;
 let lastScanContent = '';
+let lastScanGroup = '';
+const liveDesktop = window.matchMedia('(min-width: 768px)');
+let liveLayout = null;
+let liveRows = [];
+
+// When scans are prepended, only rebuild arrivals and the three "latest" badges.
+// If the filter, sort order or any existing details changed, rebuild all rows.
+function paintLiveRows(scans, arrivals = new Set()) {
+  const desktop = liveDesktop.matches;
+  const container = document.getElementById(desktop ? 'liveScanTableBody' : 'liveScanCardsContainer');
+  if (!container) return;
+  const sameLayout = desktop === liveLayout;
+  if (!sameLayout) {
+    document.getElementById(desktop ? 'liveScanCardsContainer' : 'liveScanTableBody')?.replaceChildren();
+  }
+  const old = liveRows;
+  liveLayout = desktop;
+  liveRows = scans;
+  if (!scans.length) {
+    container.innerHTML = desktop
+      ? '<tr><td colspan="7" class="text-center py-12 text-slate-400">ยังไม่พบข้อมูลการสแกนตามเงื่อนไขที่เลือก</td></tr>'
+      : '<div class="text-center py-8 text-slate-400 text-xs bg-slate-50/50 rounded-2xl border border-dashed border-slate-200">ยังไม่พบข้อมูลการสแกนตามเงื่อนไขที่เลือก</div>';
+    return;
+  }
+  const render = desktop ? liveTableRow : liveMobileRow;
+  const added = sameLayout && old.length ? scans.findIndex(s => sameScan(s, old[0])) : -1;
+  const keep = scans.length - added - 3;
+  if (added >= 0 && keep > 0 && old.length >= keep + 3 &&
+      scans.slice(added).every((s, i) => sameScan(s, old[i]))) {
+    for (let i = 0; i < 3; i++) container.firstElementChild.remove();
+    while (container.childElementCount > keep) container.lastElementChild.remove();
+    container.insertAdjacentHTML('afterbegin', scans.slice(0, added + 3).map(render).join(''));
+    if (desktop && added) {
+      let rank = added + 3;
+      for (const row of Array.from(container.children).slice(rank)) row.cells[0].textContent = ++rank;
+    }
+  } else {
+    container.innerHTML = scans.map(render).join('');
+  }
+  for (const index of arrivals) {
+    const row = container.children[index];
+    row.classList.add('scan-arrival');
+    row.addEventListener('animationend', () => row.classList.remove('scan-arrival'), {once:true});
+  }
+}
+
+function sameScan(a, b) {
+  return a.studentId === b.studentId && a.studentName === b.studentName && a.time === b.time &&
+    a.classroom === b.classroom && a.teacherName === b.teacherName && a.gradeLevel === b.gradeLevel;
+}
+
+function syncLiveLayout() {
+  if (liveLayout !== null) paintLiveRows(liveRows);
+}
+if (liveDesktop.addEventListener) liveDesktop.addEventListener('change', syncLiveLayout);
+else liveDesktop.addListener(syncLiveLayout);
 
 async function loadLiveScans(isFirst = false) {
   const requestId = ++scanRequestId;
@@ -2833,7 +2931,15 @@ async function loadLiveScans(isFirst = false) {
     // Avoid rebuilding up to 250 table rows and mobile cards on unchanged polls.
     const content = JSON.stringify([result.date, result.totalScanned, result.latestTime,
       result.latestStudent, result.teacherStats, result.classroomStats, result.data]);
-    if (content === lastScanContent) return;
+    const group = JSON.stringify([result.date, searchVal, classVal, teacherVal]);
+    if (content === lastScanContent && group === lastScanGroup) return;
+    const arrivals = new Set();
+    if (!isFirst && !reducedMotion.matches && group === lastScanGroup && result.totalScanned > previousScanTotal) {
+      result.data.slice(0, 3).forEach((scan, i) => {
+        if (!liveRows.some(old => sameScan(old, scan))) arrivals.add(i);
+      });
+    }
+    lastScanGroup = group;
 
     // อัปเดตตัวเลขการสแกนสด
     const badge = document.getElementById('liveScanBadge');
@@ -2874,120 +2980,105 @@ async function loadLiveScans(isFirst = false) {
     // เติมตัวเลือก Dropdown อาจารย์ผู้สแกน และห้องเรียน
     populateLiveFilters(result.teacherStats || [], result.classroomStats || {});
 
-    // Render รายการในตาราง (Desktop Table & Mobile Cards View)
-    const tbody = document.getElementById('liveScanTableBody');
-    const mobileContainer = document.getElementById('liveScanCardsContainer');
-
-    if (result.data.length === 0) {
-      if (tbody) tbody.innerHTML = `<tr><td colspan="7" class="text-center py-12 text-slate-400">ยังไม่พบข้อมูลการสแกนตามเงื่อนไขที่เลือก</td></tr>`;
-      if (mobileContainer) mobileContainer.innerHTML = `<div class="text-center py-8 text-slate-400 text-xs bg-slate-50/50 rounded-2xl border border-dashed border-slate-200">ยังไม่พบข้อมูลการสแกนตามเงื่อนไขที่เลือก</div>`;
-      return;
-    }
-
-    if (tbody) {
-      tbody.innerHTML = result.data.map((s, idx) => {
-        const isNew = idx < 3; // รายการ 3 อันดับแรกคือสแกนใหม่ล่าสุด
-        const highlightClass = isNew ? 'bg-emerald-50/50 font-medium' : '';
-        const newBadge = isNew 
-          ? '<span class="inline-block ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 animate-pulse border border-emerald-200">สแกนล่าสุด</span>' 
-          : '';
-        const studentIdCell = s.studentId && s.studentId !== '-'
-          ? escapeHtml(s.studentId)
-          : '<span class="text-slate-300">-</span>';
-
-        return `
-          <tr class="hover:bg-slate-50 transition border-b border-slate-100 ${highlightClass}">
-            <td class="py-3 px-4 text-center text-xs text-slate-400 font-mono">${idx + 1}</td>
-            <td class="py-3 px-4 text-center">
-              <span class="inline-flex items-center space-x-1 font-mono font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded text-xs shadow-2xs">
-                <i data-lucide="clock" class="w-3 h-3 text-emerald-600"></i>
-                <span>${escapeHtml(s.time)} น.</span>
-              </span>
-            </td>
-            <td class="py-3 px-4">
-              <div class="font-bold text-slate-800 text-xs flex items-center">
-                <span>${escapeHtml(s.studentName)}</span>
-                ${newBadge}
-              </div>
-              <div class="text-[10px] text-slate-400">สแกนเข้าแถวสำเร็จ</div>
-            </td>
-            <td class="py-3 px-4">
-              <span class="inline-block bg-slate-100 font-bold px-2 py-0.5 rounded text-xs text-slate-700 font-mono border border-slate-200">
-                ${escapeHtml(s.classroom)}
-              </span>
-              <span class="text-slate-400 text-[11px] ml-1">(${escapeHtml(s.gradeLevel)})</span>
-            </td>
-            <td class="py-3 px-4 font-mono text-xs text-blue-600 font-bold">
-              ${studentIdCell}
-            </td>
-            <td class="py-3 px-4">
-              <div class="font-bold text-slate-800 text-xs flex items-center space-x-1">
-                <i data-lucide="user" class="w-3 h-3 text-indigo-500"></i>
-                <span>${escapeHtml(s.teacherName)}</span>
-              </div>
-              <div class="text-[10px] text-slate-400">ครูเวรประจำจุดสแกน</div>
-            </td>
-            <td class="py-3 px-4 text-center">
-              <span class="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200 shadow-2xs">
-                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                <span>สแกนผ่าน</span>
-              </span>
-            </td>
-          </tr>
-        `;
-      }).join('');
-    }
-
-    // Render Mobile Cards View
-    if (mobileContainer) {
-      mobileContainer.innerHTML = result.data.map((s, idx) => {
-        const isNew = idx < 3;
-        const borderClass = isNew ? 'border-emerald-300 ring-1 ring-emerald-200/50 bg-emerald-50/20' : 'border-slate-200 bg-white';
-        const newBadge = isNew ? '<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-100 text-emerald-800 animate-pulse border border-emerald-200 shrink-0">ล่าสุด</span>' : '';
-
-        return `
-          <div class="p-3.5 rounded-2xl border ${borderClass} shadow-2xs space-y-2">
-            <div class="flex items-start justify-between gap-2">
-              <div class="min-w-0 flex-1">
-                <div class="flex items-center space-x-1.5">
-                  <span class="font-bold text-slate-800 text-xs truncate">${escapeHtml(s.studentName)}</span>
-                  ${newBadge}
-                </div>
-                <div class="flex items-center space-x-1.5 mt-0.5 text-[10px] text-slate-400">
-                  <span class="font-mono text-blue-600 font-semibold">${s.studentId && s.studentId !== '-' ? escapeHtml(s.studentId) : '-'}</span>
-                  <span>•</span>
-                  <span class="bg-slate-100 px-1.5 py-0.5 rounded text-slate-600 font-medium">${escapeHtml(s.classroom)}</span>
-                  <span>(${escapeHtml(s.gradeLevel)})</span>
-                </div>
-              </div>
-              <span class="shrink-0 inline-flex items-center space-x-1 font-mono font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded text-[11px]">
-                <i data-lucide="clock" class="w-3 h-3 text-emerald-600"></i>
-                <span>${escapeHtml(s.time)} น.</span>
-              </span>
-            </div>
-
-            <div class="flex items-center justify-between pt-1 border-t border-slate-100 text-[10px]">
-              <div class="flex items-center space-x-1 text-slate-500 truncate max-w-[200px]">
-                <i data-lucide="user" class="w-3 h-3 text-indigo-500 shrink-0"></i>
-                <span class="truncate">ผู้สแกน: <strong class="text-slate-700">${escapeHtml(s.teacherName)}</strong></span>
-              </div>
-              <span class="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                <span>สแกนผ่าน</span>
-              </span>
-            </div>
-          </div>
-        `;
-      }).join('');
-    }
-
-    if (window.lucide) lucide.createIcons();
+    paintLiveRows(result.data, arrivals);
     lastScanContent = content;
   } catch (err) {
     console.error('Error loading live scans:', err);
   } finally {
     if (requestId === scanRequestId) scanPending = false;
   }
+}
+
+function liveTableRow(s, idx) {
+  const isNew = idx < 3; // รายการ 3 อันดับแรกคือสแกนใหม่ล่าสุด
+  const highlightClass = isNew ? 'bg-emerald-50/50 font-medium' : '';
+  const newBadge = isNew
+    ? '<span class="inline-block ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">สแกนล่าสุด</span>'
+    : '';
+  const studentIdCell = s.studentId && s.studentId !== '-'
+    ? escapeHtml(s.studentId)
+    : '<span class="text-slate-300">-</span>';
+
+  return `
+    <tr class="hover:bg-slate-50 transition border-b border-slate-100 ${highlightClass}">
+      <td class="py-3 px-4 text-center text-xs text-slate-400 font-mono">${idx + 1}</td>
+      <td class="py-3 px-4 text-center">
+        <span class="inline-flex items-center space-x-1 font-mono font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded text-xs shadow-2xs">
+          <svg aria-hidden="true" class="w-3 h-3 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg>
+          <span>${escapeHtml(s.time)} น.</span>
+        </span>
+      </td>
+      <td class="py-3 px-4">
+        <div class="font-bold text-slate-800 text-xs flex items-center">
+          <span>${escapeHtml(s.studentName)}</span>
+          ${newBadge}
+        </div>
+        <div class="text-[10px] text-slate-400">สแกนเข้าแถวสำเร็จ</div>
+      </td>
+      <td class="py-3 px-4">
+        <span class="inline-block bg-slate-100 font-bold px-2 py-0.5 rounded text-xs text-slate-700 font-mono border border-slate-200">
+          ${escapeHtml(s.classroom)}
+        </span>
+        <span class="text-slate-400 text-[11px] ml-1">(${escapeHtml(s.gradeLevel)})</span>
+      </td>
+      <td class="py-3 px-4 font-mono text-xs text-blue-600 font-bold">
+        ${studentIdCell}
+      </td>
+      <td class="py-3 px-4">
+        <div class="font-bold text-slate-800 text-xs flex items-center space-x-1">
+          <svg aria-hidden="true" class="w-3 h-3 text-indigo-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2"/></svg>
+          <span>${escapeHtml(s.teacherName)}</span>
+        </div>
+        <div class="text-[10px] text-slate-400">ครูเวรประจำจุดสแกน</div>
+      </td>
+      <td class="py-3 px-4 text-center">
+        <span class="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200 shadow-2xs">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+          <span>สแกนผ่าน</span>
+        </span>
+      </td>
+    </tr>
+  `.trim();
+}
+
+function liveMobileRow(s, idx) {
+  const isNew = idx < 3;
+  const borderClass = isNew ? 'border-emerald-300 ring-1 ring-emerald-200/50 bg-emerald-50/20' : 'border-slate-200 bg-white';
+  const newBadge = isNew ? '<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 shrink-0">ล่าสุด</span>' : '';
+
+  return `
+    <div class="p-3.5 rounded-2xl border ${borderClass} shadow-2xs space-y-2">
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center space-x-1.5">
+            <span class="font-bold text-slate-800 text-xs truncate">${escapeHtml(s.studentName)}</span>
+            ${newBadge}
+          </div>
+          <div class="flex items-center space-x-1.5 mt-0.5 text-[10px] text-slate-400">
+            <span class="font-mono text-blue-600 font-semibold">${s.studentId && s.studentId !== '-' ? escapeHtml(s.studentId) : '-'}</span>
+            <span>•</span>
+            <span class="bg-slate-100 px-1.5 py-0.5 rounded text-slate-600 font-medium">${escapeHtml(s.classroom)}</span>
+            <span>(${escapeHtml(s.gradeLevel)})</span>
+          </div>
+        </div>
+        <span class="shrink-0 inline-flex items-center space-x-1 font-mono font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded text-[11px]">
+          <svg aria-hidden="true" class="w-3 h-3 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg>
+          <span>${escapeHtml(s.time)} น.</span>
+        </span>
+      </div>
+
+      <div class="flex items-center justify-between pt-1 border-t border-slate-100 text-[10px]">
+        <div class="flex items-center space-x-1 text-slate-500 truncate max-w-[200px]">
+          <svg aria-hidden="true" class="w-3 h-3 text-indigo-500 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2"/></svg>
+          <span class="truncate">ผู้สแกน: <strong class="text-slate-700">${escapeHtml(s.teacherName)}</strong></span>
+        </div>
+        <span class="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+          <span>สแกนผ่าน</span>
+        </span>
+      </div>
+    </div>
+  `.trim();
 }
 
 function showNewScanToast(msg) {
