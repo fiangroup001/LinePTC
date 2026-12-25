@@ -301,6 +301,45 @@ body [id$="Modal"] :is(button,input,select,textarea):focus-visible,
 
 #btnPrevPage,#btnNextPage {white-space:nowrap;min-height:42px;padding-inline:10px}
 #paginationInfo {text-align:center;padding-inline:6px}
+
+/* Motion follows the actual authentication and data lifecycle. */
+#authGateOverlay {background:radial-gradient(ellipse at center,#143c65,var(--navy) 65%)}
+#authGateOverlay > div:first-child {position:relative;margin-bottom:24px}
+#authGateOverlay > div:first-child::after {
+  content:"";position:absolute;inset:-8px;border-radius:50%;
+  border:2px solid #ffffff30;border-top-color:var(--gold);
+}
+#authGateOverlay .text-blue-400 {color:var(--gold)}
+#authGateOverlay .text-slate-400 {color:#c1d4e8}
+#authGateOverlay > div:last-child {background:transparent;border:0}
+
+@keyframes ptcEnter {
+  from {opacity:0;transform:translateY(12px)}
+  to {opacity:1;transform:translateY(0)}
+}
+@keyframes ptcLine {from {transform:scaleX(0)} to {transform:scaleX(1)}}
+@keyframes ptcOrbit {to {transform:rotate(360deg)}}
+@media (prefers-reduced-motion:no-preference) {
+  .portal .college,.portal .product,.portal .auth-panel,
+  #authGateOverlay > div {animation:ptcEnter .42s cubic-bezier(.2,.8,.25,1) backwards}
+  .portal .product,#authGateOverlay > div:nth-child(2) {animation-delay:65ms}
+  .portal .product::before {transform-origin:left;animation:ptcLine .5s ease-out .12s backwards}
+  .portal .auth-panel {animation-delay:100ms}
+  .portal form:not(.hidden) {animation:ptcEnter .22s ease-out backwards}
+  .portal button[type=submit],#todayCardPresent,#todayCardAbsent {transition:transform .14s ease-out}
+  .portal button[type=submit]:active,#todayCardPresent:active,#todayCardAbsent:active {transform:scale(.98)}
+  #authGateOverlay > div:first-child::after {animation:ptcOrbit .95s linear infinite}
+  @supports (content:attr(data-rolling) / "") and (-webkit-text-fill-color:transparent) {
+    [data-rolling] {position:relative;-webkit-text-fill-color:transparent;font-variant-numeric:tabular-nums}
+    [data-rolling]::after {
+      content:attr(data-rolling) / "";position:absolute;inset:0;
+      -webkit-text-fill-color:currentColor;pointer-events:none;
+    }
+  }
+}
+@media (prefers-reduced-motion:reduce) {
+  .sk-shimmer,.portal .animate-spin {animation:none}
+}
 @container (max-width:410px) {
   #viewStudents div:has(> #paginationInfo) {display:grid;grid-template-columns:1fr 1fr;gap:8px}
   #paginationInfo {grid-row:1;grid-column:span 2}

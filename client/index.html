@@ -117,30 +117,19 @@
       box-shadow: 0 10px 25px -8px rgba(15, 23, 42, 0.08), 0 4px 10px -4px rgba(15, 23, 42, 0.04);
       border-radius: 1rem;
     }
-    @keyframes revealFade {
-      from { opacity: 0; transform: translateY(4px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
-    .reveal-fade {
-      animation: revealFade 0.28s ease-out forwards;
-    }
   </style>
   <link rel="stylesheet" href="/institution.css">
 </head>
 <body class="bg-slate-50 text-slate-800 min-h-screen antialiased selection:bg-blue-100 selection:text-blue-900">
 
   <!-- Auth Gate Splash Overlay (ซ่อนโครงแดชบอร์ดไว้จนกว่าจะยืนยันสิทธิ์และเลือกห้องเสร็จ) -->
-  <div id="authGateOverlay" class="fixed inset-0 z-50 bg-slate-950 flex flex-col items-center justify-center p-6 text-white">
+  <div id="authGateOverlay" role="status" class="fixed inset-0 z-50 bg-slate-950 flex flex-col items-center justify-center p-6 text-white">
     <div class="w-16 h-16 rounded-full bg-white p-1.5 shadow-xl ring-2 ring-blue-400/30 mb-4 flex items-center justify-center">
       <img src="/logo.png" alt="LineTrack PTC" class="w-full h-full object-contain rounded-full">
     </div>
     <div class="text-lg font-extrabold tracking-tight">LineTrack <span class="text-blue-400">PTC</span></div>
     <div class="text-xs text-slate-400 mt-1 mb-5">วิทยาลัยเทคนิคปัตตานี</div>
     <div class="flex items-center space-x-2.5 text-xs text-slate-300 bg-slate-900/90 border border-slate-800 px-4 py-2.5 rounded-full">
-      <svg class="animate-spin h-4 w-4 text-blue-400" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
-      </svg>
       <span>กำลังตรวจสอบสิทธิ์การเข้าใช้งาน...</span>
     </div>
   </div>

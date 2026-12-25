@@ -774,14 +774,44 @@ function populateAbsentClassFilter() {
   if (currentVal) select.value = currentVal;
 }
 
-/**
- * โหลดสถิติภาพรวมและอัปเดตกราฟ
- */
-function revealEl(el) {
+// One short entrance per metric; polling only highlights changed values.
+const metricRuns = new WeakMap();
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+function showMetric(el, text) {
   if (!el) return;
-  el.classList.remove('reveal-fade');
-  void el.offsetWidth;
-  el.classList.add('reveal-fade');
+  const previous = metricRuns.get(el);
+  if (previous?.text === text && el.textContent === text) return;
+  if (previous) {
+    cancelAnimationFrame(previous.frame);
+    previous.effect?.cancel();
+  }
+  const run = { text };
+  metricRuns.set(el, run);
+  el.textContent = text;
+  el.removeAttribute('data-rolling');
+  if (reducedMotion.matches || document.hidden || !el.animate) return;
+  run.effect = el.animate([
+    { opacity: .55, transform: 'translateY(5px)' },
+    { opacity: 1, transform: 'translateY(0)' }
+  ], { duration: 220, easing: 'ease-out' });
+
+  // The real value stays in the DOM. Only the decorative overlay counts up.
+  const target = Number(text.replace(/[,％%]/g, ''));
+  if (previous || !Number.isFinite(target) || target <= 0) return;
+  const suffix = text.endsWith('%') ? '%' : '';
+  const format = new Intl.NumberFormat();
+  const start = performance.now();
+  function tick(now) {
+    const t = Math.max(0, (now - start) / 480);
+    if (t >= 1 || document.hidden || reducedMotion.matches || el.textContent !== text) {
+      el.removeAttribute('data-rolling');
+      return;
+    }
+    const next = format.format(Math.floor(target * (1 - (1 - t) ** 3))) + suffix;
+    if (el.dataset.rolling !== next) el.dataset.rolling = next;
+    run.frame = requestAnimationFrame(tick);
+  }
+  tick(start);
 }
 
 function buildSkeletonCardHtml(lines = 2) {
@@ -845,7 +875,7 @@ async function loadOverview() {
     const content = JSON.stringify(metrics);
     if (content === lastOverviewContent) return;
 
-    // อัปเดตตัวเลข KPI พร้อม Fade-in นุ่มๆ
+    // อัปเดตเฉพาะตัวเลขที่เปลี่ยน
     const kpiIds = [
       ['kpiTotalStudents', overviewData.totalStudents.toLocaleString()],
       ['kpiAvgPct', `${overviewData.avgPercentage}%`],
@@ -855,10 +885,7 @@ async function loadOverview() {
     ];
     kpiIds.forEach(([id, text]) => {
       const el = document.getElementById(id);
-      if (el) {
-        el.innerText = text;
-        revealEl(el);
-      }
+      showMetric(el, text);
     });
 
     if (overviewData.totalStudents > 0) {
@@ -869,10 +896,7 @@ async function loadOverview() {
       ];
       pctIds.forEach(([id, text]) => {
         const el = document.getElementById(id);
-        if (el) {
-          el.innerText = text;
-          revealEl(el);
-        }
+        if (el && el.textContent !== text) el.textContent = text;
       });
     } else {
       for (const id of ['kpiGoodPct', 'kpiWarningPct', 'kpiDangerPct']) {
@@ -1177,7 +1201,7 @@ async function loadAbsentList(classroomFilter = '') {
     if (sidebarBadge) sidebarBadge.innerText = (result.totalAbsent || 0).toLocaleString();
 
     const totalEl = document.getElementById('absentTotalCount');
-    if (totalEl) totalEl.innerText = (result.filteredCount !== undefined ? result.filteredCount : result.totalAbsent).toLocaleString();
+    showMetric(totalEl, (result.filteredCount !== undefined ? result.filteredCount : result.totalAbsent).toLocaleString());
 
     const dateSub = document.getElementById('absentDateSubtitle');
     if (dateSub && result.date) {
@@ -2816,7 +2840,7 @@ async function loadLiveScans(isFirst = false) {
     if (badge) badge.innerText = result.totalScanned.toLocaleString();
 
     const totalEl = document.getElementById('liveTotalCount');
-    if (totalEl) totalEl.innerText = result.totalScanned.toLocaleString();
+    showMetric(totalEl, result.totalScanned.toLocaleString());
 
     const timeEl = document.getElementById('liveLatestTime');
     if (timeEl) timeEl.innerText = `${result.latestTime} น.`;
@@ -3477,9 +3501,9 @@ async function loadTodayView() {
     const elTabA = document.getElementById('todayTabAbsentNum');
     const elDate = document.getElementById('todayDateText');
 
-    if (elTotal) elTotal.textContent = total.toLocaleString();
-    if (elPresent) elPresent.textContent = presentCount.toLocaleString();
-    if (elAbsent) elAbsent.textContent = absentCount.toLocaleString();
+    showMetric(elTotal, total.toLocaleString());
+    showMetric(elPresent, presentCount.toLocaleString());
+    showMetric(elAbsent, absentCount.toLocaleString());
     if (elPresentPct) elPresentPct.textContent = `(${presentPct}%)`;
     if (elAbsentPct) elAbsentPct.textContent = `(${absentPct}%)`;
     if (elTabP) elTabP.textContent = presentCount;
